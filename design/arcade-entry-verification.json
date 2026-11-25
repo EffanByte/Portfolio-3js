@@ -1,0 +1,80 @@
+{
+  "passed": true,
+  "models": [
+    "/arcade-machine/Arcade_Machine.glb"
+  ],
+  "lighting": {
+    "ambientLightIntensity": 0,
+    "hemisphereLightIntensity": 0,
+    "lightProbeIntensity": 0,
+    "hasEnvironmentLight": false,
+    "spotlightAboveCabinet": true,
+    "targetInsideCabinet": true,
+    "floorBelowCabinet": true,
+    "castsShadow": true,
+    "floorReceivesShadow": true,
+    "floorPixels": 203066,
+    "readableFloorPixels": 26149,
+    "averageFloorBrightness": 3.4524228664581047,
+    "peakFloorBrightness": 22.24,
+    "glError": 0
+  },
+  "haze": {
+    "changedPixels": 51968,
+    "peakBrightness": 10,
+    "screenUnchanged": true,
+    "disappearsWithLight": true,
+    "offDifference": 0,
+    "depthWrite": false
+  },
+  "atmosphere": {
+    "changedPixels": 682452,
+    "readableFogPixels": 277677,
+    "peakBrightness": 57,
+    "averageBrightness": 11.389875038830569,
+    "screenUnchanged": true,
+    "depthWritesDisabled": true,
+    "motionPaused": true,
+    "globalFogDensity": 0.035
+  },
+  "flickerLevels": [
+    22,
+    14.3,
+    0.32999999999999996,
+    5.5
+  ],
+  "audioPlayback": {
+    "duration": 1.9,
+    "loop": true,
+    "humGain": 0.054898232221603394,
+    "tinkBuffers": 3,
+    "played": true,
+    "pressed": "true"
+  },
+  "tinkSync": {
+    "count": 5,
+    "maxSinceDrawMs": 5.199999995529652,
+    "maxLeadMs": 8.000000000000007,
+    "minLightChange": 5.5,
+    "sampleDurations": [
+      0.32,
+      0.32,
+      0.32,
+      0.32,
+      0.32
+    ]
+  },
+  "audioMuteAndHiddenPause": true,
+  "idleDrawCallsPerSecond": 0,
+  "readingDrawCallsPerSecond": 0,
+  "entry": {
+    "centerX": 693.890625,
+    "centerY": 434.2734375,
+    "width": 226.46875,
+    "height": 527.078125
+  },
+  "desktopPointerNavigation": true,
+  "mobileKeyboardEntry": true,
+  "webglFallback": true,
+  "errors": []
+}

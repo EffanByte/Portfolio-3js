@@ -3,81 +3,51 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Effan's Little World</title>
+    <title>Effan's Portfolio</title>
     <link rel="stylesheet" href="/arcade-menu.css">
     <script src="/arcade-projects.js" defer></script>
     <script src="/arcade-experience.js" defer></script>
     <script src="/arcade-menu.js" defer></script>
+    <script src="/arcade-horror.js" defer></script>
   </head>
-  <body>
-    <div class="ambient" aria-hidden="true">
-      <span class="icon mote" style="--icon: url('/arcade-assets/sparkle.svg')"></span>
-      <span class="icon mote" style="--icon: url('/arcade-assets/sparkle.svg')"></span>
-      <span class="icon mote" style="--icon: url('/arcade-assets/sparkle.svg')"></span>
-      <span class="icon mote" style="--icon: url('/arcade-assets/sparkle.svg')"></span>
-      <span class="icon mote" style="--icon: url('/arcade-assets/sparkle.svg')"></span>
-    </div>
+  <body data-view="menu">
+    <canvas class="horror-canvas" id="horror-canvas" aria-hidden="true"></canvas>
+    <div class="crt" aria-hidden="true"></div>
     <div class="screen">
       <header class="status-bar">
-        <div class="identity"><strong>EFFAN</strong><span>/ PORTFOLIO</span></div>
-        <span class="credit"><span class="icon" style="--icon: url('/arcade-assets/sparkle.svg')" aria-hidden="true"></span>1 CREDIT</span>
+        <div class="identity"><strong>EFFAN'S</strong><span>/ PORTFOLIO</span></div>
+        <span class="credit"><span class="rec-dot" aria-hidden="true"></span>1 CREDIT</span>
       </header>
       <main>
         <section class="menu-panel" id="menu-view" aria-labelledby="menu-title">
-          <div class="panel-heading">
-            <p class="eyebrow">A LITTLE WORLD BY EFFAN</p>
-            <h1 id="menu-title">Choose your adventure.</h1>
-            <p class="intro">Good stories start with a little curiosity.</p>
+          <div class="osd osd-top" aria-hidden="true">
+            <span class="osd-rec"><span class="rec-dot"></span>REC</span>
+            <span>CH 13&nbsp;&nbsp;SP</span>
           </div>
-          <nav class="menu-grid" aria-label="Portfolio sections">
-            <div class="card-float">
-              <button class="menu-item" type="button" data-section="projects" aria-pressed="true" tabindex="0">
-                <span class="item-number" aria-hidden="true">01</span>
-                <span class="icon selected-mark" style="--icon: url('/arcade-assets/sparkle.svg')" aria-hidden="true"></span>
-                <img class="item-sprite" src="/arcade-assets/adventure-globe.png" alt="" width="80" height="80">
-                <span class="menu-label">Projects</span>
-                <span class="item-caption">build &amp; explore</span>
-              </button>
-            </div>
-            <div class="card-float">
-              <button class="menu-item" type="button" data-section="experience" aria-pressed="false" tabindex="-1">
-                <span class="item-number" aria-hidden="true">02</span>
-                <span class="icon selected-mark" style="--icon: url('/arcade-assets/sparkle.svg')" aria-hidden="true"></span>
-                <img class="item-sprite" src="/arcade-assets/adventure-journal.png" alt="" width="80" height="80">
-                <span class="menu-label">Experience</span>
-                <span class="item-caption">the quest so far</span>
-              </button>
-            </div>
-            <div class="card-float">
-              <button class="menu-item" type="button" data-section="contact" aria-pressed="false" tabindex="-1">
-                <span class="item-number" aria-hidden="true">03</span>
-                <span class="icon selected-mark" style="--icon: url('/arcade-assets/sparkle.svg')" aria-hidden="true"></span>
-                <img class="item-sprite" src="/arcade-assets/adventure-telephone.png" alt="" width="80" height="80">
-                <span class="menu-label">Contact</span>
-                <span class="item-caption">say hello</span>
-              </button>
-            </div>
+          <div class="title-block">
+            <h1 id="menu-title" class="room-title"><span class="title-kicker">Effan's</span> <span class="title-main" data-text="Portfolio">Portfolio</span></h1>
+            <p class="whisper" id="whisper" aria-hidden="true">it's late. you should go home.</p>
+          </div>
+          <nav class="switchboard" aria-label="Portfolio sections">
+            <h2 class="switch-heading">Select tape</h2>
+            <button class="terminal-key" type="button" data-section="projects">Projects</button>
+            <button class="terminal-key" type="button" data-section="experience">Experience</button>
+            <button class="terminal-key" type="button" data-section="contact">Contact</button>
           </nav>
-          <div class="selection-bar">
-            <div class="selection-message">
-              <img class="dialogue-sprite" id="dialogue-sprite" src="/arcade-assets/adventure-globe.png" alt="" width="32" height="32">
-              <p class="selection-copy"><span class="selected-name" id="selected-name">Projects</span><span id="section-description">Things I've built, one little quest at a time.</span></p>
-            </div>
-            <div class="step-controls">
-              <button class="step-button" id="previous" type="button" aria-label="Previous section"><span class="icon" style="--icon: url('/arcade-assets/chevron-left.svg')" aria-hidden="true"></span></button>
-              <span class="position" id="position" aria-hidden="true">01 / 03</span>
-              <button class="step-button" id="next" type="button" aria-label="Next section"><span class="icon" style="--icon: url('/arcade-assets/chevron-right.svg')" aria-hidden="true"></span></button>
-            </div>
+          <div class="osd osd-bottom" aria-hidden="true">
+            <span class="osd-hint">&uarr;&darr; SELECT&nbsp;&nbsp;ENTER PLAY</span>
+            <span class="osd-clock" id="osd-clock">03:13:07 AM</span>
           </div>
-          <p class="sr-only" id="selection-announcement" aria-live="polite" aria-atomic="true"></p>
         </section>
-        <section class="project-panel" id="projects-view" aria-labelledby="projects-title" hidden>
-          <div class="view-toolbar">
+        <section class="projects-panel" id="projects-view" aria-labelledby="projects-title" hidden>
+          <div class="projects-toolbar">
             <button class="back-button" id="back-to-menu" type="button"><span class="icon" style="--icon: url('/arcade-assets/chevron-left.svg')" aria-hidden="true"></span>Menu</button>
-            <span class="view-location">PORTFOLIO / PROJECTS</span>
+            <span class="view-location">PROJECTS</span>
           </div>
+          <div class="project-oval" aria-hidden="true"></div>
           <h2 id="projects-title" class="sr-only">Projects</h2>
-          <div class="project-grid" id="project-grid" role="group" aria-label="Projects"></div>
+          <div class="project-carousel" id="project-carousel" role="group" aria-label="Projects"></div>
+          <p class="osd projects-hint" aria-hidden="true">Hover a tape &middot; scroll to spin</p>
         </section>
         <section class="project-panel" id="project-detail-view" aria-labelledby="project-title" hidden>
           <div class="view-toolbar">
@@ -103,13 +73,23 @@
             <div class="project-story" id="project-story"></div>
           </article>
         </section>
-        <section class="project-panel experience-panel" id="experience-view" aria-labelledby="experience-title" hidden>
-          <div class="view-toolbar">
-            <button class="back-button" id="back-from-experience" type="button"><span class="icon" style="--icon: url('/arcade-assets/chevron-left.svg')" aria-hidden="true"></span>Menu</button>
-            <span class="view-location">PORTFOLIO / EXPERIENCE</span>
+        <section class="experience-panel" id="experience-view" aria-labelledby="experience-title" hidden>
+          <aside class="experience-sidebar">
+            <div class="view-toolbar">
+              <button class="back-button" id="back-from-experience" type="button"><span class="icon" style="--icon: url('/arcade-assets/chevron-left.svg')" aria-hidden="true"></span>Menu</button>
+              <span class="view-location">EXPERIENCE</span>
+            </div>
+            <h2 id="experience-title" class="switch-heading">Work history</h2>
+            <ul class="experience-list" id="experience-list" aria-labelledby="experience-title"></ul>
+          </aside>
+          <div class="experience-detail" id="experience-detail" hidden>
+            <p class="detail-meta"><span class="rec-dot" aria-hidden="true"></span><span id="detail-dates"></span><span class="detail-file" id="detail-file" aria-hidden="true"></span></p>
+            <h3 class="detail-organization" id="detail-organization"></h3>
+            <p class="detail-role" id="detail-role"></p>
+            <p class="detail-description" id="detail-description"></p>
           </div>
-          <h2 id="experience-title" class="sr-only">Experience</h2>
-          <div class="experience-list" id="experience-list" role="list" aria-label="Work and research experience" tabindex="0"></div>
+          <div class="osd experience-osd" aria-hidden="true"><span>TAPE 02</span><span>CH 13&nbsp;&nbsp;SP</span></div>
+          <p class="osd experience-hint" aria-hidden="true">Hover a record to play it</p>
         </section>
         <section class="project-panel contact-panel" id="contact-view" aria-labelledby="contact-title" hidden>
           <div class="view-toolbar">
@@ -132,7 +112,7 @@
               </a>
               <a class="contact-link contact-email" href="mailto:effanbyte@gmail.com" aria-label="Email effanbyte@gmail.com">
                 <span class="contact-icon icon" style="--icon: url('/arcade-assets/mail-pixel.svg')" aria-hidden="true"></span>
-                <span class="contact-label">effanbyte@gmail.com</span>
+                <span class="contact-label">effanbyte@<wbr>gmail.com</span>
               </a>
             </nav>
           </div>

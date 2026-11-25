@@ -1,3 +1,7 @@
+# Current scene
+
+The entry shows the arcade cabinet under a flickering overhead spotlight, with wood flooring barely visible around its base. See performance.md and design/arcade-entry-verification.json for the current implementation and verification. The room-specific notes below describe the previous scene.
+
 # Arcade menu QA
 
 Final result: passed for the local arcade-machine implementation.

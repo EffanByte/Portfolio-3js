@@ -1,9 +1,4 @@
-const items = [...document.querySelectorAll('.menu-item')];
-const descriptions = [
-  "Things I've built, one little quest at a time.",
-  'A journal of my adventures so far.',
-  "Got an idea? Let's make something together."
-];
+const items = [...document.querySelectorAll('.terminal-key')];
 let selectedIndex = 0;
 let selectedProjectIndex = 0;
 let activeView = 'menu';
@@ -22,59 +17,271 @@ function setView(name) {
     element.hidden = viewName !== name;
   });
   document.body.dataset.view = name;
+  window.dispatchEvent(new CustomEvent('arcade:view', { detail: { view: name } }));
+  syncCarousel(name === 'projects');
+  updatePreviewPlayback();
 }
+
+function updatePreviewPlayback() {
+  const visible = !document.hidden;
+  // GIFs cannot be paused: detach their sources when the carousel is hidden.
+  projectCards.forEach((card, index) => {
+    const image = card.querySelector('.project-preview img');
+    if (visible && activeView === 'projects') {
+      if (!image.hasAttribute('src')) image.src = projectGifUrl(arcadeProjects[index]);
+    } else {
+      image.removeAttribute('src');
+    }
+  });
+  const video = document.getElementById('project-video');
+  const gif = document.getElementById('project-gif');
+  if (visible && activeView === 'detail') {
+    if (!video.hidden && video.hasAttribute('src')) video.play().catch(() => {});
+    if (!gif.hidden && !gif.hasAttribute('src')) gif.src = projectGifUrl(arcadeProjects[selectedProjectIndex]);
+  } else {
+    video.pause();
+    gif.removeAttribute('src');
+  }
+  document.documentElement.classList.toggle('page-paused', !visible);
+}
+document.addEventListener('visibilitychange', updatePreviewPlayback);
 
 const projectVideoUrl = project => `/project-videos/${encodeURIComponent(project.file.replace(/\.gif$/i, '.webm'))}`;
 const projectThumbnailUrl = project => `/project-thumbnails/${encodeURIComponent(project.file.replace(/\.gif$/i, '.webp'))}`;
 const projectGifUrl = project => `/project-gifs/${encodeURIComponent(project.file)}`;
 
+// ---------- Projects: tapes riding the rim of a black oval ----------
+// Each card's thumbnail is centred on the oval's edge, so half of it sticks
+// out over the corridor. The cards loop down the rim; hovering one stops the
+// wheel and unrolls its text inside the oval.
+const projectsView = document.getElementById('projects-view');
+const projectCarousel = document.getElementById('project-carousel');
+const projectOval = projectsView.querySelector('.project-oval');
+const carouselMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const CAROUSEL_SPEED = 16; // px per second down the rim
+const carousel = {
+  geometry: null, phase: 0, seek: null, open: -1, growsUp: false,
+  openness: [], closeTimer: 0, raf: 0, last: 0, quiet: false
+};
+const wrap = (value, length) => ((value % length) + length) % length;
+
 function buildProjectCards() {
   if (projectCards.length) return;
   arcadeProjects.forEach((project, index) => {
-    const float = document.createElement('div');
-    float.className = 'card-float';
-    float.dataset.project = project.id;
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'project-card';
     card.dataset.project = project.id;
+    card.setAttribute('aria-label', `${project.title}, ${project.category}`);
+    card.setAttribute('aria-describedby', `project-more-${index}`);
+
     const preview = document.createElement('span');
     preview.className = 'project-preview';
     const gif = document.createElement('img');
     gif.src = projectGifUrl(project);
     gif.alt = '';
-    gif.loading = 'lazy';
     gif.decoding = 'async';
     preview.appendChild(gif);
+
+    const copy = document.createElement('span');
+    copy.className = 'project-copy';
     const category = document.createElement('span');
     category.className = 'project-card-category';
     category.textContent = project.category;
     const title = document.createElement('span');
     title.className = 'project-card-title';
     title.textContent = project.title;
-    card.append(preview, category, title);
+    const more = document.createElement('span');
+    more.className = 'project-more';
+    const moreInner = document.createElement('span');
+    moreInner.className = 'project-more-inner';
+    moreInner.id = `project-more-${index}`;
+    const summary = document.createElement('span');
+    summary.className = 'project-card-summary';
+    summary.textContent = project.summary;
+    const story = document.createElement('span');
+    story.className = 'project-card-story';
+    story.textContent = project.paragraphs[0];
+    const cue = document.createElement('span');
+    cue.className = 'project-card-cue';
+    cue.setAttribute('aria-hidden', 'true');
+    cue.textContent = 'Click to play tape';
+    moreInner.append(summary, story, cue);
+    more.appendChild(moreInner);
+    copy.append(category, title, more);
+    card.append(preview, copy);
+
     card.addEventListener('click', () => openProject(index));
-    card.addEventListener('focus', () => chooseProject(index));
+    card.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') openCarouselItem(index); });
+    card.addEventListener('pointerleave', event => {
+      if (event.pointerType !== 'mouse') return;
+      clearTimeout(carousel.closeTimer);
+      carousel.closeTimer = setTimeout(closeCarouselItem, 160);
+    });
+    card.addEventListener('focus', () => {
+      chooseProject(index);
+      // Only keyboard focus spins the tape to the middle; a mouse press must not
+      // move the card out from under the pointer before the click lands.
+      if (!carousel.quiet) openCarouselItem(index, card.matches(':focus-visible'));
+    });
+    card.addEventListener('blur', event => {
+      if (!projectCards.includes(event.relatedTarget)) closeCarouselItem();
+    });
     card.addEventListener('keydown', event => {
-      const columns = 3;
       const destinations = {
-        ArrowLeft: index - 1,
-        ArrowRight: index + 1,
-        ArrowUp: index - columns,
-        ArrowDown: index + columns,
-        Home: 0,
-        End: arcadeProjects.length - 1
+        ArrowUp: index - 1, ArrowLeft: index - 1, ArrowDown: index + 1, ArrowRight: index + 1,
+        Home: 0, End: arcadeProjects.length - 1
       };
       if (Object.hasOwn(destinations, event.key)) {
         event.preventDefault();
         chooseProject(destinations[event.key], true);
       }
     });
-    float.appendChild(card);
-    document.getElementById('project-grid').appendChild(float);
+    projectCarousel.appendChild(card);
     projectCards.push(card);
+    carousel.openness.push(0);
   });
 }
+
+function measureCarousel() {
+  const W = projectsView.clientWidth, H = projectsView.clientHeight;
+  if (!W || !H) return;
+  const thumbW = Math.round(Math.min(112, Math.max(W < 520 ? 72 : 84, W * .15)));
+  const thumbH = Math.round(thumbW * .62);
+  const gap = 12, pad = 12;
+  const copyW = Math.round(Math.min(260, Math.max(150, W * .33)));
+  // The rim's nearest point leaves room for half a thumbnail plus the copy;
+  // it curves back by `bow` at the top and bottom of the screen.
+  const leftX = W - (thumbW / 2 + gap + copyW + pad);
+  const ry = H * 1.1, cy = H / 2, bow = W * .08;
+  const rx = bow / (1 - Math.sqrt(1 - (cy / ry) ** 2));
+  const cx = leftX + rx;
+  const arcX = y => {
+    const t = (y - cy) / ry;
+    return cx - rx * Math.sqrt(Math.max(0, 1 - t * t));
+  };
+  const slope = y => {
+    const t = Math.max(-.99, Math.min(.99, (y - cy) / ry));
+    return rx * t / (ry * Math.sqrt(1 - t * t));
+  };
+  const spacing = Math.max(thumbH + 48, (H + 160) / projectCards.length);
+  carousel.geometry = {
+    W, H, cx, cy, rx, ry, thumbW, thumbH, gap, pad, copyW, arcX, slope, spacing,
+    length: spacing * projectCards.length
+  };
+  Object.assign(projectOval.style, {
+    left: `${cx - rx}px`, top: `${cy - ry}px`, width: `${rx * 2}px`, height: `${ry * 2}px`
+  });
+  projectCarousel.style.setProperty('--thumb-w', `${thumbW}px`);
+  projectCarousel.style.setProperty('--thumb-h', `${thumbH}px`);
+  projectCarousel.style.setProperty('--copy-w', `${copyW}px`);
+}
+
+// Track position of a card: 0 at the top of the loop, growing downwards.
+const trackPosition = index => wrap(index * carousel.geometry.spacing + carousel.phase, carousel.geometry.length);
+const trackY = position => carousel.geometry.cy - carousel.geometry.length / 2 + position;
+
+function seekCarousel(index, instant = false) {
+  const g = carousel.geometry;
+  if (!g) return;
+  const delta = wrap(g.length / 2 - trackPosition(index) + g.length / 2, g.length) - g.length / 2;
+  if (instant) { carousel.phase += delta; carousel.seek = null; }
+  else carousel.seek = carousel.phase + delta;
+}
+
+function layoutCarousel(dt) {
+  const g = carousel.geometry;
+  if (!g) return;
+  if (carousel.seek !== null) {
+    const remaining = carousel.seek - carousel.phase;
+    carousel.phase += remaining * Math.min(1, dt * 7);
+    if (Math.abs(remaining) < .5) { carousel.phase = carousel.seek; carousel.seek = null; }
+  } else if (carousel.open < 0 && !carouselMotion.matches) {
+    carousel.phase += CAROUSEL_SPEED * dt;
+  }
+
+  // An open card pushes the cards on its growing side out of the way.
+  let extra = 0, openPosition = 0;
+  if (carousel.open >= 0) {
+    extra = Math.max(0, projectCards[carousel.open].offsetHeight - g.thumbH);
+    openPosition = trackPosition(carousel.open);
+  }
+  const ease = carouselMotion.matches ? 1 : Math.min(1, dt * 10);
+
+  projectCards.forEach((card, index) => {
+    const position = trackPosition(index);
+    let y = trackY(position);
+    const isOpen = index === carousel.open;
+    if (carousel.open >= 0 && !isOpen) {
+      if (!carousel.growsUp && position > openPosition) y += extra;
+      if (carousel.growsUp && position < openPosition) y -= extra;
+    }
+    const openness = carousel.openness[index] += ((isOpen ? 1 : 0) - carousel.openness[index]) * ease;
+
+    // Cards shrink where the rim curves away, so their copy stays inside the oval.
+    const room = g.W - g.pad - (g.arcX(y) + g.thumbW / 2 + g.gap);
+    const fit = Math.max(.6, Math.min(1, room / g.copyW));
+    const scale = fit + (1 - fit) * openness;
+    card.style.setProperty('--copy', `${isOpen ? Math.min(g.copyW, Math.max(120, room)) : g.copyW}px`);
+
+    const height = isOpen ? card.offsetHeight : g.thumbH;
+    const growsUp = isOpen && carousel.growsUp;
+    const top = growsUp ? y + g.thumbH / 2 - height : y - g.thumbH / 2;
+    const left = g.arcX(y) - g.thumbW / 2;
+    card.style.transformOrigin = `${g.thumbW / 2}px ${growsUp ? height - g.thumbH / 2 : g.thumbH / 2}px`;
+    card.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+    // Lower cards unroll upwards: the whole card rises so the thumbnail stays with its title.
+    // Thumbnails lean with the rim like spokes; titles stay level.
+    card.style.setProperty('--tilt', `${(Math.atan(-g.slope(y)) * 180 / Math.PI * .65).toFixed(2)}deg`);
+    const edge = Math.min(y, g.H - y) + g.thumbH;
+    card.style.opacity = Math.max(0, Math.min(1, edge / (g.thumbH * 1.3))).toFixed(3);
+    card.style.zIndex = isOpen ? 3 : openness > .01 ? 2 : 1;
+  });
+}
+
+function openCarouselItem(index, seek = false) {
+  clearTimeout(carousel.closeTimer);
+  if (carousel.open !== index) {
+    if (carousel.open >= 0) projectCards[carousel.open].classList.remove('is-open');
+    carousel.open = index;
+    // A card spun to the middle by the keyboard has room below; a hovered low card unrolls upwards.
+    carousel.growsUp = !seek && trackY(trackPosition(index)) > carousel.geometry.cy + carousel.geometry.thumbH / 2;
+    projectCards[index].classList.add('is-open');
+    projectsView.classList.add('has-open');
+  }
+  if (seek) seekCarousel(index);
+}
+
+function closeCarouselItem() {
+  clearTimeout(carousel.closeTimer);
+  if (carousel.open < 0) return;
+  projectCards[carousel.open].classList.remove('is-open');
+  carousel.open = -1;
+  projectsView.classList.remove('has-open');
+}
+
+function carouselFrame(now) {
+  carousel.raf = requestAnimationFrame(carouselFrame);
+  const dt = Math.min(.05, (now - carousel.last) / 1000);
+  carousel.last = now;
+  layoutCarousel(dt);
+}
+
+function syncCarousel(active) {
+  cancelAnimationFrame(carousel.raf);
+  if (!active) { closeCarouselItem(); return; }
+  carousel.last = performance.now();
+  carousel.raf = requestAnimationFrame(carouselFrame);
+}
+
+projectsView.addEventListener('wheel', event => {
+  if (!carousel.geometry) return;
+  event.preventDefault();
+  closeCarouselItem();
+  carousel.seek = null;
+  carousel.phase -= event.deltaY * .5;
+}, { passive: false });
+addEventListener('resize', () => { if (activeView === 'projects') measureCarousel(); });
 
 function chooseProject(index, moveFocus = false) {
   selectedProjectIndex = (index + arcadeProjects.length) % arcadeProjects.length;
@@ -83,69 +290,160 @@ function chooseProject(index, moveFocus = false) {
     card.classList.toggle('is-selected', selected);
     card.tabIndex = selected ? 0 : -1;
   });
-  if (moveFocus) {
-    const card = projectCards[selectedProjectIndex];
-    card.focus({ preventScroll: true });
-    card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    if (selectedProjectIndex === 0) document.getElementById('project-grid').scrollTop = 0;
-  }
+  if (moveFocus) projectCards[selectedProjectIndex].focus({ preventScroll: true });
 }
 
 function showProjects() {
   buildProjectCards();
   setView('projects');
+  measureCarousel();
+  // Arrive with the current tape at the middle of the rim, closed.
+  seekCarousel(selectedProjectIndex, true);
+  carousel.quiet = true;
   chooseProject(selectedProjectIndex, true);
+  carousel.quiet = false;
+  layoutCarousel(0);
   document.getElementById('view-announcement').textContent = 'Projects. Choose a project to read its story.';
 }
 
+const experienceView = document.getElementById('experience-view');
+const experienceDetail = document.getElementById('experience-detail');
+const experienceSidebar = experienceView.querySelector('.experience-sidebar');
+const narrowExperience = matchMedia('(max-width: 480px)');
+const experienceRows = [];
+let activeExperience = null;
+let experienceCloseTimer = 0;
+let quietFocus = false;
+
 function showExperience() {
   buildExperienceList();
+  closeExperience();
   setView('experience');
-  document.getElementById('experience-list').focus({ preventScroll: true });
-  document.getElementById('view-announcement').textContent = 'Experience. A list of work and research experience.';
+  // Land on the first record without opening it; hover or arrow keys open one.
+  quietFocus = true;
+  experienceRows[0].focus({ preventScroll: true });
+  quietFocus = false;
+  document.getElementById('view-announcement').textContent = 'Experience. Choose a record to read its details.';
 }
 
 function buildExperienceList() {
-  const list = document.getElementById('experience-list');
-  if (list.childElementCount) return;
-
-  const rows = arcadeExperiences.map(experience => {
-    const row = document.createElement('article');
+  if (experienceRows.length) return;
+  const items = arcadeExperiences.map((experience, index) => {
+    const item = document.createElement('li');
+    item.className = 'experience-item';
+    const row = document.createElement('button');
+    row.type = 'button';
     row.className = 'experience-row';
-    row.setAttribute('role', 'listitem');
+    row.dataset.index = index;
+    row.setAttribute('aria-expanded', 'false');
+    row.setAttribute('aria-controls', 'experience-detail');
 
     const logo = document.createElement('img');
     logo.className = 'experience-logo';
     logo.src = experience.logo;
-    logo.alt = `${experience.organization} logo`;
-
-    const content = document.createElement('div');
-    content.className = 'experience-content';
-
-    const heading = document.createElement('div');
-    heading.className = 'experience-heading';
-    const organization = document.createElement('h3');
+    logo.alt = '';
+    const text = document.createElement('span');
+    text.className = 'experience-text';
+    const organization = document.createElement('span');
     organization.className = 'experience-organization';
     organization.textContent = experience.organization;
-    const dates = document.createElement('span');
-    dates.className = 'experience-dates';
-    dates.textContent = experience.dates;
-    heading.append(organization, dates);
-
-    const role = document.createElement('p');
+    const role = document.createElement('span');
     role.className = 'experience-role';
     role.textContent = experience.role;
-    const description = document.createElement('p');
-    description.className = 'experience-description';
-    description.textContent = experience.description;
+    text.append(organization, role);
+    row.append(logo, text);
 
-    content.append(heading, role, description);
-    row.append(logo, content);
-    return row;
+    row.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') openExperience(row); });
+    row.addEventListener('focus', () => { if (!quietFocus) openExperience(row); });
+    row.addEventListener('click', () => openExperience(row));
+    row.addEventListener('keydown', event => {
+      const destinations = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: arcadeExperiences.length - 1 };
+      if (!Object.hasOwn(destinations, event.key)) return;
+      event.preventDefault();
+      const next = (destinations[event.key] + experienceRows.length) % experienceRows.length;
+      experienceRows[next].focus();
+    });
+    item.appendChild(row);
+    experienceRows.push(row);
+    return item;
   });
-
-  list.replaceChildren(...rows);
+  document.getElementById('experience-list').replaceChildren(...items);
 }
+
+function openExperience(row) {
+  clearTimeout(experienceCloseTimer);
+  if (row === activeExperience) return;
+  const wasOpen = !experienceDetail.hidden;
+  deactivateExperienceRow();
+  activeExperience = row;
+  row.classList.add('is-active');
+  row.setAttribute('aria-expanded', 'true');
+  row.setAttribute('aria-describedby', 'detail-role detail-dates detail-description');
+
+  const index = Number(row.dataset.index);
+  const experience = arcadeExperiences[index];
+  const pad = n => String(n).padStart(2, '0');
+  document.getElementById('detail-dates').textContent = experience.dates;
+  document.getElementById('detail-file').textContent = 'FILE ' + pad(index + 1) + '/' + pad(arcadeExperiences.length);
+  document.getElementById('detail-organization').textContent = experience.organization;
+  document.getElementById('detail-role').textContent = experience.role;
+  document.getElementById('detail-description').textContent = experience.description;
+
+  experienceDetail.hidden = false;
+  experienceView.classList.add('has-detail');
+  placeExperienceDetail();
+  experienceDetail.classList.remove('is-opening', 'is-switching');
+  void experienceDetail.offsetWidth;
+  experienceDetail.classList.add(wasOpen ? 'is-switching' : 'is-opening');
+}
+
+function deactivateExperienceRow() {
+  if (!activeExperience) return;
+  activeExperience.classList.remove('is-active');
+  activeExperience.setAttribute('aria-expanded', 'false');
+  activeExperience.removeAttribute('aria-describedby');
+}
+
+function closeExperience() {
+  clearTimeout(experienceCloseTimer);
+  deactivateExperienceRow();
+  activeExperience = null;
+  experienceDetail.hidden = true;
+  experienceView.classList.remove('has-detail');
+}
+
+// Beside the sidebar on wide screens, lined up with its row; inline below the row on narrow ones.
+function placeExperienceDetail() {
+  if (!activeExperience) return;
+  if (narrowExperience.matches) {
+    activeExperience.parentElement.appendChild(experienceDetail);
+    experienceDetail.style.top = '';
+    return;
+  }
+  if (experienceDetail.parentElement !== experienceView) experienceView.insertBefore(experienceDetail, experienceSidebar.nextSibling);
+  const view = experienceView.getBoundingClientRect();
+  const row = activeExperience.getBoundingClientRect();
+  const height = experienceDetail.offsetHeight;
+  const top = Math.max(12, Math.min(row.top - view.top - 6, view.height - height - 12));
+  experienceDetail.style.top = top + 'px';
+  experienceDetail.style.setProperty('--link-y', (row.top - view.top + row.height / 2 - top) + 'px');
+}
+
+const leavingExperience = event => {
+  if (event.pointerType !== 'mouse') return;
+  const to = event.relatedTarget;
+  if (to && (experienceSidebar.contains(to) || experienceDetail.contains(to))) return;
+  experienceCloseTimer = setTimeout(closeExperience, 220);
+};
+experienceSidebar.addEventListener('pointerleave', leavingExperience);
+experienceDetail.addEventListener('pointerleave', leavingExperience);
+experienceDetail.addEventListener('pointerenter', () => clearTimeout(experienceCloseTimer));
+experienceSidebar.addEventListener('focusout', event => {
+  if (event.relatedTarget && !experienceView.contains(event.relatedTarget)) closeExperience();
+});
+document.getElementById('experience-list').addEventListener('scroll', placeExperienceDetail, { passive: true });
+addEventListener('resize', placeExperienceDetail);
+narrowExperience.addEventListener('change', placeExperienceDetail);
 
 function showContact() {
   setView('contact');
@@ -198,74 +496,35 @@ function openProject(index, moveFocus = true) {
   document.getElementById('view-announcement').textContent = `${project.title}. Project details.`;
 }
 
-// Small particles reuse the licensed Pixelarticons sparkle.
-items.forEach(item => {
-  const burst = document.createElement('span');
-  burst.className = 'card-burst';
-  burst.setAttribute('aria-hidden', 'true');
-  for (const [x, y, dx, dy] of [[20, 38, -20, -20], [78, 30, 18, -28], [13, 62, -22, 5], [87, 66, 20, -8]]) {
-    const sparkle = document.createElement('span');
-    sparkle.className = 'icon card-particle';
-    sparkle.style.cssText = `--icon: url('/arcade-assets/sparkle.svg'); left: ${x}%; top: ${y}%; --dx: ${dx}px; --dy: ${dy}px`;
-    burst.appendChild(sparkle);
-  }
-  item.appendChild(burst);
-});
-
 function choose(index, moveFocus = false) {
+  const previous = selectedIndex;
   selectedIndex = (index + items.length) % items.length;
-  items.forEach((item, itemIndex) => {
-    const selected = itemIndex === selectedIndex;
-    item.setAttribute('aria-pressed', String(selected));
-    item.tabIndex = selected ? 0 : -1;
-    item.classList.remove('is-confirmed');
-  });
-  const item = items[selectedIndex];
-  const label = item.querySelector('.menu-label').textContent;
-  document.getElementById('section-description').textContent = descriptions[selectedIndex];
-  document.getElementById('selected-name').textContent = label;
-  document.getElementById('dialogue-sprite').src = item.querySelector('.item-sprite').src;
-  document.getElementById('position').textContent = `${String(selectedIndex + 1).padStart(2, '0')} / ${String(items.length).padStart(2, '0')}`;
-  document.getElementById('selection-announcement').textContent = `${label} selected.`;
-  if (moveFocus) item.focus({ preventScroll: true });
-}
-
-function activate(index) {
-  choose(index);
-  const item = items[selectedIndex];
-  void item.offsetWidth;
-  item.classList.add('is-confirmed');
-  window.dispatchEvent(new CustomEvent('arcademenu:select', {
-    detail: { section: item.dataset.section }
-  }));
-  if (item.dataset.section === 'projects') showProjects();
-  if (item.dataset.section === 'experience') showExperience();
-  if (item.dataset.section === 'contact') showContact();
+  if (previous !== selectedIndex) window.dispatchEvent(new Event('arcade:select-change'));
+  items.forEach((item, i) => item.classList.toggle('is-selected', i === selectedIndex));
+  if (moveFocus) items[selectedIndex].focus({ preventScroll: true });
 }
 
 items.forEach((item, index) => {
-  item.addEventListener('click', () => activate(index));
-  item.addEventListener('animationend', event => {
-    if (event.target === item) item.classList.remove('is-confirmed');
+  item.addEventListener('focus', () => choose(index));
+  item.addEventListener('pointerenter', event => {
+    if (event.pointerType === 'mouse') choose(index);
+  });
+  item.addEventListener('click', () => {
+    choose(index);
+    const section = item.dataset.section;
+    window.dispatchEvent(new CustomEvent('arcademenu:select', { detail: { section } }));
+    ({ projects: showProjects, experience: showExperience, contact: showContact })[section]();
   });
   item.addEventListener('keydown', event => {
-    const columns = window.matchMedia('(max-width: 480px)').matches ? 2 : 3;
-    const destinations = {
-      ArrowLeft: selectedIndex - 1,
-      ArrowRight: selectedIndex + 1,
-      ArrowUp: selectedIndex - columns,
-      ArrowDown: selectedIndex + columns,
-      Home: 0,
-      End: items.length - 1
-    };
+    const destinations = { ArrowUp: index - 1, ArrowLeft: index - 1,
+      ArrowDown: index + 1, ArrowRight: index + 1, Home: 0, End: items.length - 1 };
     if (Object.hasOwn(destinations, event.key)) {
       event.preventDefault();
       choose(destinations[event.key], true);
     }
   });
 });
-document.getElementById('previous').addEventListener('click', () => choose(selectedIndex - 1));
-document.getElementById('next').addEventListener('click', () => choose(selectedIndex + 1));
+choose(0);
 
 document.getElementById('back-to-menu').addEventListener('click', showMenu);
 document.getElementById('back-to-projects').addEventListener('click', showProjects);

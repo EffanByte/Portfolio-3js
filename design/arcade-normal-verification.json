@@ -1,0 +1,24 @@
+{
+  "passed": true,
+  "material": {
+    "type": "MeshStandardMaterial",
+    "width": 512,
+    "height": 512,
+    "scale": [
+      0.12,
+      -0.12
+    ],
+    "flipY": false,
+    "colorSpace": "",
+    "hasBaseColor": true,
+    "hasMetallic": true,
+    "hasRoughness": true
+  },
+  "difference": {
+    "changedPixels": 43347,
+    "totalDelta": 94711,
+    "glError": 0
+  },
+  "mobileEntryAndExit": true,
+  "errors": []
+}

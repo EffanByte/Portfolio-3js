@@ -1,0 +1,8 @@
+Tilt Neon by Andy Clymer / The Tilt Project Authors
+Source: https://github.com/google/fonts/tree/main/ofl/tiltneon
+Original file: TiltNeon[XROT,YROT].ttf, saved here as TiltNeon.ttf
+License: SIL Open Font License 1.1; see OFL-TiltNeon.txt.
+
+The app loads only the converted EFFAN PORTFOLIO glyph subset at
+public/fonts/tilt-neon/portfolio-neon.typeface.json.
+Regenerate with: python scripts/prepare-neon-font.py (requires fonttools).

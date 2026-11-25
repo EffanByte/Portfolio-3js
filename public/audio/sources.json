@@ -1,0 +1,70 @@
+{
+  "fluorescent-flicker.mp3": {
+    "title": "Flickering Fluorescent Light with Background Hum (Seamless Loop, 44100 Hz Mono)",
+    "author": "kentspublicdomain",
+    "source": "https://freesound.org/people/kentspublicdomain/sounds/777053/",
+    "download": "https://cdn.freesound.org/previews/777/777053_5583936-hq.mp3",
+    "fileOrigin": "Public high-quality MP3 preview; original WAV was not downloaded",
+    "license": "CC0 1.0 Universal",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "attributionRequired": false,
+    "sourceDescription": "Steady electrical hum with intermittent flickering sounds, described by its uploader as a seamless loop",
+    "downloadedOn": "2026-11-24"
+  },
+  "light-hum.wav": {
+    "derivedFrom": "fluorescent-flicker.mp3",
+    "source": "https://freesound.org/people/kentspublicdomain/sounds/777053/",
+    "author": "kentspublicdomain",
+    "license": "CC0 1.0 Universal",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "attributionRequired": false,
+    "processing": "Quiet interval, 40-380 Hz filtering, 100 ms wraparound crossfade",
+    "sourceRangeSeconds": [
+      6.66485,
+      8.66485
+    ],
+    "preparedWith": "scripts/prepare-light-audio.py"
+  },
+  "light-tink-1.wav": {
+    "derivedFrom": "fluorescent-flicker.mp3",
+    "source": "https://freesound.org/people/kentspublicdomain/sounds/777053/",
+    "author": "kentspublicdomain",
+    "license": "CC0 1.0 Universal",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "attributionRequired": false,
+    "processing": "900-9500 Hz filtering, steady-noise reduction, transient isolation, short attack/release fades",
+    "sourceRangeSeconds": [
+      1.79891,
+      2.11891
+    ],
+    "preparedWith": "scripts/prepare-light-audio.py"
+  },
+  "light-tink-2.wav": {
+    "derivedFrom": "fluorescent-flicker.mp3",
+    "source": "https://freesound.org/people/kentspublicdomain/sounds/777053/",
+    "author": "kentspublicdomain",
+    "license": "CC0 1.0 Universal",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "attributionRequired": false,
+    "processing": "900-9500 Hz filtering, steady-noise reduction, transient isolation, short attack/release fades",
+    "sourceRangeSeconds": [
+      4.30322,
+      4.62322
+    ],
+    "preparedWith": "scripts/prepare-light-audio.py"
+  },
+  "light-tink-3.wav": {
+    "derivedFrom": "fluorescent-flicker.mp3",
+    "source": "https://freesound.org/people/kentspublicdomain/sounds/777053/",
+    "author": "kentspublicdomain",
+    "license": "CC0 1.0 Universal",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "attributionRequired": false,
+    "processing": "900-9500 Hz filtering, steady-noise reduction, transient isolation, short attack/release fades",
+    "sourceRangeSeconds": [
+      6.18893,
+      6.50893
+    ],
+    "preparedWith": "scripts/prepare-light-audio.py"
+  }
+}

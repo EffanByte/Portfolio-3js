@@ -1,0 +1,124 @@
+import { WeatherSound } from './weatherSound.js';
+
+// Decode once on user activation; flicker frames can then play short samples
+// without media-element seeking, loading delays, or an independent tink loop.
+// The synthesised rain and thunder share the same context and switches.
+export class LightAudio {
+  constructor() {
+    this.context = null;
+    this.loading = null;
+    this.humBuffer = null;
+    this.tinkBuffers = [];
+    this.humSource = null;
+    this.humGain = null;
+    this.voices = new Set();
+    this.weather = null;
+    this.enabled = false;
+    this.hidden = false;
+    this.opened = false;
+    this.request = 0;
+    this.variant = 0;
+    this.lastTinkAt = -Infinity;
+  }
+
+  get playing() {
+    return this.enabled && !this.hidden && this.context?.state === 'running' && !!this.humSource;
+  }
+
+  async loadBuffers() {
+    const paths = ['light-hum.wav', 'light-tink-1.wav', 'light-tink-2.wav', 'light-tink-3.wav'];
+    const buffers = await Promise.all(paths.map(async path => {
+      const response = await fetch(`/audio/${path}`);
+      if (!response.ok) throw new Error(`Could not load light audio: ${path}`);
+      return this.context.decodeAudioData(await response.arrayBuffer());
+    }));
+    [this.humBuffer, ...this.tinkBuffers] = buffers;
+  }
+
+  async sync({ enabled, hidden, opened }) {
+    const request = ++this.request;
+    this.enabled = enabled;
+    this.hidden = hidden;
+    this.opened = opened;
+    if (!enabled || hidden || opened) {
+      this.stopTinks();
+      this.weather?.stopThunder();
+    }
+    if (!enabled || hidden) {
+      if (this.context?.state === 'running') await this.context.suspend();
+      return;
+    }
+    if (!this.context) {
+      this.context = new AudioContext({ latencyHint: 'interactive' });
+      this.humGain = this.context.createGain();
+      this.humGain.gain.value = 0;
+      this.humGain.connect(this.context.destination);
+    }
+    // Resume before awaiting any fetch so the initial call retains user activation.
+    const resumed = this.context.resume();
+    if (!this.loading) {
+      this.loading = this.loadBuffers().catch(error => {
+        this.loading = null;
+        throw error;
+      });
+    }
+    await Promise.all([resumed, this.loading]);
+    if (request !== this.request || !this.enabled || this.hidden) return;
+    if (!this.humSource) {
+      this.humSource = this.context.createBufferSource();
+      this.humSource.buffer = this.humBuffer;
+      this.humSource.loop = true;
+      this.humSource.connect(this.humGain);
+      this.humSource.start();
+    }
+    this.weather ??= new WeatherSound(this.context, this.context.destination);
+    this.weather.startRain();
+    // Rain carries on, quieter, while the portfolio is being read.
+    this.weather.setLevel(opened ? 0.4 : 1);
+    const now = this.context.currentTime;
+    this.humGain.gain.cancelScheduledValues(now);
+    this.humGain.gain.setTargetAtTime(opened ? 0.018 : 0.055, now, 0.025);
+  }
+
+  // Thunder follows a lightning flash after a short, distance-like delay.
+  playThunder() {
+    if (!this.playing || this.opened || !this.weather) return false;
+    this.weather.thunder(1 + Math.random() * 2.5);
+    return true;
+  }
+
+  playTink(strength) {
+    if (!this.playing || this.opened || !this.tinkBuffers.length) return false;
+    const now = this.context.currentTime;
+    // Keep rapid electrical chatter restrained and let existing tails finish.
+    if (now - this.lastTinkAt < 0.08 || this.voices.size >= 3) return false;
+    const source = this.context.createBufferSource();
+    const gain = this.context.createGain();
+    source.buffer = this.tinkBuffers[this.variant++ % this.tinkBuffers.length];
+    source.playbackRate.value = 0.97 + Math.random() * 0.06;
+    const when = now + 0.008;
+    gain.gain.setValueAtTime(0.1 * (0.6 + 0.4 * Math.min(1, strength)), when);
+    source.connect(gain).connect(this.context.destination);
+    const voice = { source, gain };
+    this.voices.add(voice);
+    source.onended = () => {
+      this.voices.delete(voice);
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start(when);
+    this.lastTinkAt = when;
+    return true;
+  }
+
+  stopTinks() {
+    for (const { source, gain } of this.voices) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+      gain.disconnect();
+    }
+    this.voices.clear();
+    this.lastTinkAt = -Infinity;
+  }
+}

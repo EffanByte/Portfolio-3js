@@ -98,7 +98,8 @@ export async function createPoolPhysics() {
 
   function step(deltaSeconds) {
     if (deltaSeconds <= 0) return;
-    world.stepSimulation(Math.min(deltaSeconds, 1 / 30), 10);
+    if (!dynamicBodies.some(({ body }) => body.isActive())) return;
+    world.stepSimulation(Math.min(deltaSeconds, 1 / 20), 3, 1 / 60);
 
     for (const { mesh, body } of dynamicBodies) {
       const motionState = body.getMotionState();

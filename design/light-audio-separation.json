@@ -1,0 +1,51 @@
+{
+  "source": "fluorescent-flicker.mp3",
+  "sampleRate": 22050,
+  "hum": {
+    "file": "light-hum.wav",
+    "duration": 1.9,
+    "bytes": 83868,
+    "rmsDbFS": -20.0,
+    "peakDbFS": -9.87,
+    "energyBelow500Hz": 0.99992,
+    "energyAbove800Hz": 0.0,
+    "sourceStartSeconds": 6.66485,
+    "sourceEndSeconds": 8.66485,
+    "loopBoundaryStep": 0.0002715
+  },
+  "tinks": [
+    {
+      "file": "light-tink-1.wav",
+      "duration": 0.32,
+      "bytes": 14190,
+      "rmsDbFS": -16.53,
+      "peakDbFS": -3.74,
+      "energyBelow500Hz": 0.0,
+      "energyAbove800Hz": 1.0,
+      "sourceStartSeconds": 1.79891,
+      "sourceEndSeconds": 2.11891
+    },
+    {
+      "file": "light-tink-2.wav",
+      "duration": 0.32,
+      "bytes": 14190,
+      "rmsDbFS": -16.79,
+      "peakDbFS": -3.74,
+      "energyBelow500Hz": 0.0,
+      "energyAbove800Hz": 1.0,
+      "sourceStartSeconds": 4.30322,
+      "sourceEndSeconds": 4.62322
+    },
+    {
+      "file": "light-tink-3.wav",
+      "duration": 0.32,
+      "bytes": 14190,
+      "rmsDbFS": -16.91,
+      "peakDbFS": -3.74,
+      "energyBelow500Hz": 0.0,
+      "energyAbove800Hz": 1.0,
+      "sourceStartSeconds": 6.18893,
+      "sourceEndSeconds": 6.50893
+    }
+  ]
+}

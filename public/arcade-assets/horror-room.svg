@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="1060" viewBox="0 0 610 530" fill="none">
+  <defs>
+    <linearGradient id="room" x1="40" y1="70" x2="526" y2="430" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6A6964"/>
+      <stop offset=".48" stop-color="#383936"/>
+      <stop offset="1" stop-color="#171817"/>
+    </linearGradient>
+    <linearGradient id="wall" x1="148" y1="60" x2="373" y2="352" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A4A198"/>
+      <stop offset=".28" stop-color="#8B8981"/>
+      <stop offset=".7" stop-color="#777871"/>
+      <stop offset="1" stop-color="#5E605B"/>
+    </linearGradient>
+    <linearGradient id="plaster" x1="67" y1="105" x2="263" y2="334" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A29F95" stop-opacity=".76"/>
+      <stop offset=".52" stop-color="#85847D" stop-opacity=".49"/>
+      <stop offset="1" stop-color="#656660" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="sidebar" x1="429" y1="90" x2="521" y2="390" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#686967"/>
+      <stop offset=".52" stop-color="#555654"/>
+      <stop offset="1" stop-color="#3C3E3D"/>
+    </linearGradient>
+    <linearGradient id="floor" x1="204" y1="350" x2="204" y2="424" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#393A37"/>
+      <stop offset=".24" stop-color="#292A28"/>
+      <stop offset="1" stop-color="#171918"/>
+    </linearGradient>
+    <radialGradient id="mold" cx="0" cy="0" r="1" gradientTransform="matrix(97 75 -68 88 71 116)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#111411" stop-opacity=".98"/>
+      <stop offset=".55" stop-color="#1C201B" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#252822" stop-opacity=".08"/>
+    </radialGradient>
+    <radialGradient id="moldLow" cx="0" cy="0" r="1" gradientTransform="matrix(58 45 -68 88 79 354)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#111411" stop-opacity=".94"/>
+      <stop offset="1" stop-color="#252822" stop-opacity=".02"/>
+    </radialGradient>
+    <filter id="wallTexture" x="30" y="52" width="516" height="382" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".035 .06" numOctaves="4" seed="18" result="noise"/>
+      <feColorMatrix in="noise" type="saturate" values="0" result="mono"/>
+      <feComponentTransfer in="mono" result="grain">
+        <feFuncA type="table" tableValues=".04 .25"/>
+      </feComponentTransfer>
+      <feBlend in="SourceGraphic" in2="grain" mode="overlay"/>
+    </filter>
+    <filter id="moldTexture" x="28" y="52" width="181" height="190" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".07" numOctaves="3" seed="9" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="10" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <pattern id="brickwork" width="58" height="30" patternUnits="userSpaceOnUse">
+      <path d="M0 1h58M0 15h58M0 29h58M29 1v14M11 15v14" stroke="#262824" stroke-opacity=".24" stroke-width="1"/>
+      <path d="M3 3h22m5 0h24M4 17h5m8 0h30m4 0h5" stroke="#B1AEA3" stroke-opacity=".12"/>
+      <path d="M4 6h17m13-1h12M3 22h5m15 0h21" stroke="#171A17" stroke-opacity=".2"/>
+    </pattern>
+    <clipPath id="wallClip">
+      <path d="M37 57h498v366H37z"/>
+    </clipPath>
+    <clipPath id="moldClip">
+      <path d="M37 57h174v193H37z"/>
+    </clipPath>
+  </defs>
+
+  <path fill="#111312" d="M0 0h610v530H0z"/>
+  <path fill="url(#room)" d="M0 0h610v530H0z"/>
+  <path fill="#000" fill-opacity=".42" d="M28 52h514v382H28z"/>
+  <path fill="#171918" d="M33 53h504v374H33z"/>
+  <path fill="url(#wall)" filter="url(#wallTexture)" d="M37 57h498v366H37z"/>
+  <path fill="url(#brickwork)" opacity=".74" d="M37 57h498v366H37z"/>
+
+  <g clip-path="url(#wallClip)">
+    <path fill="url(#plaster)" d="M39 59h218c-16 17-11 26-28 37-14 10-10 23-25 34-19 14-13 25-32 40-12 10-7 27-27 37-13 7-12 22-26 35-12 11-7 23-21 34-11 9-12 20-20 27H39z"/>
+    <path fill="#C0BBAE" fill-opacity=".24" d="M55 92c22-13 43-7 55-1 13 7 11 19 1 26-11 7-30 2-38 15-6 10-22 8-29 1zm77 71c15-12 36-9 47 0 11 8 6 22-8 26-13 4-23-1-36 5-11 6-25-3-18-15zm-57 71c12-12 35-14 47-5 12 9 10 21-4 28-14 6-18 17-34 18-17 1-28-14-19-27z"/>
+    <path fill="#30332F" fill-opacity=".32" d="M203 57h25v19h-12v24h-19V82h6zm-34 96h18v26h-12v17h-18v-25h12zm43 74h21v17h-11v30h-23v-18h13z"/>
+    <path fill="#D1CBBE" fill-opacity=".19" d="M42 201c12-7 25-4 29 5 4 9-4 15-18 15-10 1-17-10-11-20zm79-127c13-9 29-8 35 1 6 8 0 17-13 17-11 0-19-9-22-18zm92 155c12-11 27-8 30 1 3 10-8 17-18 17-13 0-20-10-12-18z"/>
+
+    <path fill="url(#mold)" filter="url(#moldTexture)" d="M37 57h72c7 12 5 19 18 23 10 4 12 17 5 27 16 8 16 21 5 31 14 12 12 23-2 32 8 15 1 26-15 29 3 17-7 27-23 26-4 15-15 21-27 12-10 9-24 6-27-6-10 0-12-13-7-22-11-10-7-20 4-28-11-10-8-20 2-27-12-12-8-21 5-27-13-13-10-24 3-29-12-13-8-24 2-30-10-12-5-23 2-31z"/>
+    <g fill="#171A16" opacity=".53">
+      <path d="M39 68c11 9 2 22 12 30 8 7 1 16 10 23 8 8 2 18 11 27 8 9 2 17 11 26 5 5 1 16 11 22 9 5 9 12 8 20-10 8-19 2-19-7-10 0-12-9-8-17-10-7-8-17 1-24-9-8-7-17 1-25-10-9-7-18 1-25-10-10-7-19 2-25-8-10-5-18 0-25-8-9-6-17-1-25z"/>
+      <path d="M51 83c-4 18 8 20 5 34m14 7c-5 16 7 19 5 31m13 8c-5 13 7 16 5 27m11 10c-4 8 1 13 4 17"/>
+      <circle cx="48" cy="113" r="2"/><circle cx="73" cy="150" r="3"/><circle cx="94" cy="181" r="2"/><circle cx="120" cy="164" r="3"/><circle cx="134" cy="125" r="2"/>
+    </g>
+    <path fill="url(#moldLow)" d="M37 423v-94c13-7 14-18 22-27 9-12 18-13 26-5 11-17 24-19 31-4 12-15 24-12 28 5 14-11 26-3 25 12 14-4 22 7 15 20 12 4 15 17 5 25 10 7 7 20-5 26 6 13-6 22-20 18-8 14-22 11-26-2-12 9-24 1-24-11-11 4-18-5-15-16-13 5-20-3-18-15-12 1-20-8-14-18-12-2-17-12-10-22-11 1-19-10-12-20-10 3-14 14-14 31v97z"/>
+    <path d="M44 422c8-30 9-55 23-80 8-15 18-24 27-29m-36 109c17-34 21-65 42-88m-16 88c10-20 12-39 24-57m9 57c4-17 9-30 18-43m12 43c0-16 6-29 14-40" stroke="#171A17" stroke-opacity=".72" stroke-width="6" stroke-linecap="round"/>
+    <g fill="#222620" opacity=".76">
+      <circle cx="43" cy="75" r="2"/><circle cx="56" cy="82" r="3"/><circle cx="93" cy="72" r="2"/><circle cx="128" cy="89" r="2"/><circle cx="47" cy="169" r="3"/><circle cx="65" cy="204" r="2"/><circle cx="109" cy="222" r="3"/><circle cx="156" cy="211" r="2"/><circle cx="187" cy="184" r="3"/><circle cx="50" cy="287" r="3"/><circle cx="91" cy="266" r="2"/><circle cx="173" cy="285" r="3"/>
+    </g>
+
+    <path d="M214 57l-6 15 7 11-11 13 8 12-14 14 7 15-12 12 4 12-10 15m-1-52-13 5-6 12m35-28 15-3 5-11m-23 55-13 16 3 13m-4-84-7-13 5-12" stroke="#292B28" stroke-width="3" stroke-linecap="square"/>
+    <path d="M214 58l-4 14 6 11-10 13m9 15-13 14m6 15-11 13m5 14-10 15" stroke="#AAA69B" stroke-opacity=".55" stroke-width="1.2"/>
+    <path d="M279 80l-9 14 3 12-10 11m19 19-8 14 3 14m-1 35-12 17 3 15m-18 25-8 9" stroke="#333632" stroke-opacity=".74" stroke-width="1.8"/>
+    <path d="M286 106l-12-6m5 44-12-7m8 70-12-4" stroke="#272A27" stroke-width="1.2"/>
+
+    <path fill="#4B2422" fill-opacity=".52" d="M207 177c2-7 7-11 14-9l7 3 1-18c1-5 7-6 9 0l2 14 3-25c1-6 7-5 8 1l2 26 4-18c1-6 7-5 8 1v22c0 11-7 20-16 27l-9 8-24-9c-9-3-15-8-19-15-3-5 2-9 7-6l12 6-12-14c-4-5 1-9 5-6l14 11-14-17c-4-5 1-10 6-5l15 16-11-20c-3-5 3-9 7-4l14 22" opacity=".6"/>
+    <path d="M207 174c2-7 7-10 13-7l8 3 1-17c1-5 7-6 9 0l2 14 3-24c1-6 7-5 8 1l2 25 4-18c1-6 7-5 8 1v20c0 10-6 19-15 26l-10 8-22-8c-8-3-14-8-18-14-3-5 2-9 6-6l12 6-11-13c-4-5 1-9 5-6l14 10-14-16c-4-5 1-10 6-5l15 15-11-19c-3-5 3-9 7-4l14 20" stroke="#873E39" stroke-width="2.1" stroke-linecap="square"/>
+    <path d="M213 183l10 5m-6-15 11 8m5-18 1 11m13-11v12m13-5-4 12m-27 21 9 4" stroke="#B35B50" stroke-opacity=".8" stroke-width="1.4"/>
+
+    <path fill="url(#floor)" d="M37 344h498v79H37z"/>
+    <path d="M37 344h498" stroke="#333531" stroke-width="4"/>
+    <path d="M38 355h496M38 380h496M38 405h496" stroke="#494A45" stroke-opacity=".45" stroke-width="1"/>
+    <path d="M72 345l-8 78m57-78-11 78m65-78-14 78m68-78-15 78m71-78-12 78m69-78-8 78m68-78 3 78m58-78 8 78" stroke="#111412" stroke-opacity=".58" stroke-width="2"/>
+    <path d="M50 361h45m33 15h52m32-20h35m46 24h52m41-16h43m-318 38h38m77 2h45m69-4h52" stroke="#727168" stroke-opacity=".24" stroke-width="2"/>
+    <path d="M105 348l-4 13 10 9-7 15m107-39-5 13 8 9m99-12-7 17 6 10m91-27-6 12 8 11" stroke="#090B0A" stroke-width="2"/>
+
+    <g fill="#151817" opacity=".9">
+      <path d="M319 78h110v98H319z"/>
+      <path d="M324 83h100v89H324z" fill="#080B0D"/>
+      <path d="M321 79h108v5H321zm0 93h108v5H321zM319 79h5v98h-5zm106 0h5v98h-5z" fill="#706D64"/>
+      <path d="M335 84h4v87h-4zm27 0h4v87h-4zm28 0h4v87h-4zm26 0h4v87h-4z" fill="#746F64"/>
+      <path d="M325 121h99v4h-99z" fill="#57564F"/>
+      <path d="M324 90l32 29m-19-34 23 19m38-18-31 31m53-15-24 22m-44 36 29-34m43 32-27-25" stroke="#A7A193" stroke-opacity=".72" stroke-width="1"/>
+      <path d="M326 86l18 11m-12-11 3 14m62-15-13 12m42-10-17 16m-77 48 13-11m72 20-14-12" stroke="#B2ADA0" stroke-opacity=".65" stroke-width="1"/>
+    </g>
+
+    <path fill="url(#sidebar)" d="M412 57h123v366H469c-21-27-31-59-38-94-9-47-10-102-5-154 2-31-14-81-14-118z"/>
+    <path d="M414 59c-8 37-9 74-8 110 0 52 3 101 12 148 6 37 15 72 32 104" stroke="#A8A69B" stroke-opacity=".36" stroke-width="2"/>
+    <path d="M419 62c-6 40-6 74-5 111m4 27c1 29 4 55 9 82m10 51c4 24 11 46 21 67" stroke="#292C29" stroke-opacity=".48" stroke-width="3"/>
+    <path fill="#232624" fill-opacity=".38" d="M455 80h80v4h-80zm2 99h78v3h-78zm8 91h70v4h-70zm17 104h53v4h-53z"/>
+  </g>
+
+  <path d="M35 55h502v369H35z" stroke="#111312" stroke-width="4"/>
+  <path d="M39 59h494v361H39z" stroke="#9D9A90" stroke-opacity=".37" stroke-width="1"/>
+</svg>
