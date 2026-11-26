@@ -40,7 +40,13 @@ let idleMaterial = null;
 let floor = null;
 let spotlightBeam = null;
 let beamVisibility = 1;
-let soundEnabled = false;
+// Sound is on unless the visitor muted it on an earlier visit. Browsers only
+// allow audio after an interaction, so it starts on the first click, tap or key.
+const soundPreferenceKey = 'arcade-sound';
+const readSoundPreference = () => { try { return localStorage.getItem(soundPreferenceKey) !== 'off'; } catch { return true; } };
+const saveSoundPreference = on => { try { localStorage.setItem(soundPreferenceKey, on ? 'on' : 'off'); } catch {} };
+let soundEnabled = readSoundPreference();
+let audioUnlocked = false;
 let audioRequest = 0;
 let pendingTinkStrength = 0;
 let lastRenderedLightLevel = 1;
@@ -85,7 +91,7 @@ async function syncLightAudio() {
   const request = ++audioRequest;
   updateSoundButton();
   try {
-    await lightSound.sync({ enabled: soundEnabled, hidden: document.hidden, opened });
+    await lightSound.sync({ enabled: soundEnabled && audioUnlocked, hidden: document.hidden, opened });
     if (request === audioRequest) soundButton.title = soundButton.getAttribute('aria-label');
   } catch {
     // Ignore an obsolete play request if the user muted or hid the tab meanwhile.
@@ -98,9 +104,23 @@ async function syncLightAudio() {
 }
 
 soundButton.addEventListener('click', () => {
+  audioUnlocked = true;
   soundEnabled = !soundEnabled;
+  saveSoundPreference(soundEnabled);
   void syncLightAudio();
 });
+
+// The first real interaction anywhere starts the default-on sound. Pressing the
+// speaker itself is left to its own handler, so a first click can mute instead.
+const unlockEvents = ['pointerdown', 'pointerup', 'keydown', 'touchend'];
+function unlockAudio(event) {
+  if (audioUnlocked || soundButton.contains(event.target)) return;
+  if (navigator.userActivation && !navigator.userActivation.isActive) return;
+  audioUnlocked = true;
+  unlockEvents.forEach(type => window.removeEventListener(type, unlockAudio, true));
+  void syncLightAudio();
+}
+unlockEvents.forEach(type => window.addEventListener(type, unlockAudio, true));
 
 function createSpotlightBeam() {
   const direction = spotlight.target.position.clone().sub(spotlight.position).normalize();
@@ -597,6 +617,7 @@ new GLTFLoader().load('/arcade-machine/Arcade_Machine.glb', gltf => {
   applyPose(poseForView(false));
   placeNightWindow();
   canvas.setAttribute('aria-label', "An illuminated arcade cabinet with an amber EFFAN'S PORTFOLIO neon sign and a CLICK HERE TO START prompt");
+  updateSoundButton();
   soundButton.hidden = false;
   requestRender();
   schedulePortfolioPrefetch();

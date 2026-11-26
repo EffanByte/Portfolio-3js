@@ -445,6 +445,39 @@ document.getElementById('experience-list').addEventListener('scroll', placeExper
 addEventListener('resize', placeExperienceDetail);
 narrowExperience.addEventListener('change', placeExperienceDetail);
 
+// Phone and email copy to the clipboard instead of opening another app.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older browsers, or a page without clipboard permission.
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.setAttribute('readonly', '');
+    field.style.cssText = 'position: fixed; opacity: 0;';
+    document.body.appendChild(field);
+    field.select();
+    const copied = document.execCommand('copy');
+    field.remove();
+    return copied;
+  }
+}
+document.querySelectorAll('[data-copy]').forEach(button => {
+  let timer = 0;
+  button.addEventListener('click', async () => {
+    const copied = await copyText(button.dataset.copy);
+    button.querySelector('.contact-label').dataset.copied = copied ? 'Copied!' : 'Copy failed';
+    button.classList.remove('is-copied');
+    void button.offsetWidth;
+    button.classList.add('is-copied');
+    clearTimeout(timer);
+    timer = setTimeout(() => button.classList.remove('is-copied'), 1600);
+    document.getElementById('view-announcement').textContent = copied
+      ? `Copied ${button.dataset.copy} to the clipboard.` : 'Could not copy to the clipboard.';
+  });
+});
+
 function showContact() {
   setView('contact');
   document.querySelector('.contact-link').focus({ preventScroll: true });

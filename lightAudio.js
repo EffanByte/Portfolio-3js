@@ -3,9 +3,13 @@ import { WeatherSound } from './weatherSound.js';
 // Decode once on user activation; flicker frames can then play short samples
 // without media-element seeking, loading delays, or an independent tink loop.
 // The synthesised rain and thunder share the same context and switches.
+// Everything plays through one master level, kept low by default.
+const MASTER_VOLUME = 0.45;
+
 export class LightAudio {
   constructor() {
     this.context = null;
+    this.master = null;
     this.loading = null;
     this.humBuffer = null;
     this.tinkBuffers = [];
@@ -52,7 +56,9 @@ export class LightAudio {
       this.context = new AudioContext({ latencyHint: 'interactive' });
       this.humGain = this.context.createGain();
       this.humGain.gain.value = 0;
-      this.humGain.connect(this.context.destination);
+      this.master = new GainNode(this.context, { gain: MASTER_VOLUME });
+      this.master.connect(this.context.destination);
+      this.humGain.connect(this.master);
     }
     // Resume before awaiting any fetch so the initial call retains user activation.
     const resumed = this.context.resume();
@@ -71,7 +77,7 @@ export class LightAudio {
       this.humSource.connect(this.humGain);
       this.humSource.start();
     }
-    this.weather ??= new WeatherSound(this.context, this.context.destination);
+    this.weather ??= new WeatherSound(this.context, this.master);
     this.weather.startRain();
     // Rain carries on, quieter, while the portfolio is being read.
     this.weather.setLevel(opened ? 0.4 : 1);
@@ -98,7 +104,7 @@ export class LightAudio {
     source.playbackRate.value = 0.97 + Math.random() * 0.06;
     const when = now + 0.008;
     gain.gain.setValueAtTime(0.1 * (0.6 + 0.4 * Math.min(1, strength)), when);
-    source.connect(gain).connect(this.context.destination);
+    source.connect(gain).connect(this.master);
     const voice = { source, gain };
     this.voices.add(voice);
     source.onended = () => {

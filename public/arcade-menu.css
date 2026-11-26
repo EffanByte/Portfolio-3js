@@ -429,6 +429,16 @@ body[data-view="experience"] main { position: absolute; inset: 0; padding: 0; }
   text-align: center; overflow-wrap: anywhere;
 }
 .contact-link:focus-visible { outline-offset: 7px; }
+button.contact-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+/* Copy feedback replaces the label in place, so nothing shifts. */
+.contact-label { position: relative; }
+.contact-link.is-copied { color: var(--blood-hi); }
+.contact-link.is-copied .contact-label { color: transparent; }
+.contact-link.is-copied .contact-label::after {
+  content: attr(data-copied); position: absolute; inset: 0;
+  display: grid; place-items: center; color: var(--blood-hi); white-space: nowrap;
+}
+.contact-link.is-copied .contact-icon { animation: icon-glitch 420ms steps(1, end); }
 
 /* ---------- Motion ---------- */
 @keyframes roll { to { transform: translateY(700%); } }

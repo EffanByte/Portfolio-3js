@@ -168,7 +168,9 @@ const assert = require('node:assert/strict');
     assert.notEqual(await evaluate('window.__arcadeVerification.atmosphereTimer'), null, 'Entry mist has a drift timer');
     assert(!requests.some(url => url.startsWith('/audio/')), 'Audio is deferred until the visitor enables it');
     assert.equal(await evaluate('window.__arcadeVerification.lightSound.context'), null, 'No audio context starts on load');
-    await click('#toggle-sound');
+    assert.equal(await evaluate("document.querySelector('#toggle-sound').getAttribute('aria-pressed')"), 'true', 'Sound defaults to on');
+    // Sound is on by default and starts with the first interaction anywhere.
+    await clickPoint({ x: 6, y: 6 });
     await waitFor('window.__arcadeVerification.lightSound.playing && window.__arcadeVerification.lightSound.humGain.gain.value > 0.054');
     const audioPlayback = await evaluate(`(() => {
       const audio = window.__arcadeVerification.lightSound;
