@@ -512,6 +512,35 @@ function closePortfolio() {
   screenLoaded = false;
   moveToView(false, 800);
 }
+// Warm the browser cache with the portfolio screen once the scene is idle, or
+// as soon as someone points at or focuses the cabinet, so the zoom never waits
+// for it. Only the files are fetched; the iframe itself is still created on click.
+// Plain low-priority fetches fill the regular HTTP cache that the iframe's
+// styles, scripts and font are loaded from. (<link rel="prefetch"> is kept
+// separately for page navigations, and the 8 KB page itself is cached per
+// frame, so it is left to load on click.)
+const portfolioFiles = [
+  '/arcade-menu.css', '/arcade-projects.js', '/arcade-experience.js',
+  '/arcade-menu.js', '/arcade-horror.js', '/arcade-assets/PixelifySans.ttf',
+  '/arcade-assets/chevron-left.svg', '/arcade-assets/chevron-right.svg'
+];
+let portfolioPrefetched = false;
+function prefetchPortfolio() {
+  if (portfolioPrefetched || opened) return;
+  portfolioPrefetched = true;
+  for (const url of portfolioFiles) {
+    // Reading the body lets the response finish and be stored in the cache.
+    fetch(url, { priority: 'low' }).then(response => response.arrayBuffer()).catch(() => {});
+  }
+}
+function schedulePortfolioPrefetch() {
+  // Respect data-saver: then only an actual hover or focus triggers it.
+  if (navigator.connection?.saveData) return;
+  if ('requestIdleCallback' in window) requestIdleCallback(prefetchPortfolio, { timeout: 4000 });
+  else setTimeout(prefetchPortfolio, 1500);
+}
+enterButton.addEventListener('pointerenter', prefetchPortfolio);
+enterButton.addEventListener('focus', prefetchPortfolio);
 enterButton.addEventListener('click', openPortfolio);
 exitButton.addEventListener('click', closePortfolio);
 document.addEventListener('keydown', event => {
@@ -570,6 +599,7 @@ new GLTFLoader().load('/arcade-machine/Arcade_Machine.glb', gltf => {
   canvas.setAttribute('aria-label', "An illuminated arcade cabinet with an amber EFFAN'S PORTFOLIO neon sign and a CLICK HERE TO START prompt");
   soundButton.hidden = false;
   requestRender();
+  schedulePortfolioPrefetch();
 }, undefined, error => {
   showPortfolioFallback('The arcade could not load.');
   console.error('Could not load the arcade cabinet:', error);
