@@ -1,5 +1,6 @@
 // Edit the summary and paragraphs here to update each project's explanation.
-// Titles match the GIF filenames in public/project-gifs.
+// Titles match the GIF filenames in public/project-gifs. Each GIF also needs
+// a first-frame PNG of the same name in public/project-stills (see performance.md).
 // Optional link: { url, label } adds a button under the summary, e.g. a play link.
 const arcadeProjects = [
   {

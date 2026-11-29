@@ -24,23 +24,21 @@ function setView(name) {
 
 function updatePreviewPlayback() {
   const visible = !document.hidden;
-  // GIFs cannot be paused: detach their sources when the carousel is hidden.
+  // GIFs cannot be paused: show the still instead while the carousel is hidden.
   projectCards.forEach((card, index) => {
     const image = card.querySelector('.project-preview img');
-    if (visible && activeView === 'projects') {
-      if (!image.hasAttribute('src')) image.src = projectGifUrl(arcadeProjects[index]);
-    } else {
-      image.removeAttribute('src');
-    }
+    if (visible && activeView === 'projects') playGif(image, arcadeProjects[index]);
+    else showStill(image, arcadeProjects[index]);
   });
   const video = document.getElementById('project-video');
   const gif = document.getElementById('project-gif');
+  const project = arcadeProjects[selectedProjectIndex];
   if (visible && activeView === 'detail') {
     if (!video.hidden && video.hasAttribute('src')) video.play().catch(() => {});
-    if (!gif.hidden && !gif.hasAttribute('src')) gif.src = projectGifUrl(arcadeProjects[selectedProjectIndex]);
+    if (!gif.hidden) playGif(gif, project, true);
   } else {
     video.pause();
-    gif.removeAttribute('src');
+    if (!gif.hidden && project) showStill(gif, project);
   }
   document.documentElement.classList.toggle('page-paused', !visible);
 }
@@ -49,6 +47,56 @@ document.addEventListener('visibilitychange', updatePreviewPlayback);
 const projectVideoUrl = project => `/project-videos/${encodeURIComponent(project.file.replace(/\.gif$/i, '.webm'))}`;
 const projectThumbnailUrl = project => `/project-thumbnails/${encodeURIComponent(project.file.replace(/\.gif$/i, '.webp'))}`;
 const projectGifUrl = project => `/project-gifs/${encodeURIComponent(project.file)}`;
+// The GIF's first frame as a small PNG (~15 KB against up to 2.3 MB).
+const projectStillUrl = project => `/project-stills/${encodeURIComponent(project.file.replace(/\.gif$/i, '.png'))}`;
+
+// Stills show at once. GIFs download in the background, two at a time in
+// carousel order (an opened project jumps the queue), and each replaces its
+// still only once it has fully arrived, so it never draws in half-loaded.
+const gifLoads = new Map();
+const gifQueue = [];
+let gifsActive = 0;
+function loadGif(url, urgent) {
+  let entry = gifLoads.get(url);
+  if (!entry) {
+    entry = { started: false, ok: null, waiting: [] };
+    gifLoads.set(url, entry);
+    gifQueue.push(url);
+  }
+  if (urgent && !entry.started) {
+    gifQueue.splice(gifQueue.indexOf(url), 1);
+    gifQueue.unshift(url);
+  }
+  while (gifsActive < 2 && gifQueue.length) {
+    const next = gifQueue.shift(), loading = gifLoads.get(next), probe = new Image();
+    loading.started = true;
+    gifsActive++;
+    probe.onload = probe.onerror = () => {
+      gifsActive--;
+      loading.ok = probe.naturalWidth > 0;
+      loading.waiting.splice(0).forEach(done => done(loading.ok));
+      loadGif(next);
+    };
+    probe.src = next;
+  }
+  return entry;
+}
+
+function playGif(image, project, urgent = false) {
+  const url = projectGifUrl(project);
+  if (image.dataset.gif === url) return;
+  image.dataset.gif = url;
+  const entry = loadGif(url, urgent);
+  const swap = ok => { if (ok && image.dataset.gif === url) image.src = url; };
+  if (entry.ok !== null) swap(entry.ok);
+  else entry.waiting.push(swap);
+}
+
+function showStill(image, project) {
+  delete image.dataset.gif;
+  const still = projectStillUrl(project);
+  if (image.getAttribute('src') !== still) image.src = still;
+}
 
 // ---------- Projects: tapes riding the rim of a black oval ----------
 // Each card's thumbnail is centred on the oval's edge, so half of it sticks
@@ -78,7 +126,7 @@ function buildProjectCards() {
     const preview = document.createElement('span');
     preview.className = 'project-preview';
     const gif = document.createElement('img');
-    gif.src = projectGifUrl(project);
+    gif.src = projectStillUrl(project);
     gif.alt = '';
     gif.decoding = 'async';
     preview.appendChild(gif);
@@ -253,6 +301,8 @@ function openCarouselItem(index, seek = false) {
     // A card spun to the middle by the keyboard has room below; a hovered low card unrolls upwards.
     carousel.growsUp = !seek && trackY(trackPosition(index)) > carousel.geometry.cy + carousel.geometry.thumbH / 2;
     projectCards[index].classList.add('is-open');
+    // The tape being looked at downloads its GIF next.
+    loadGif(projectGifUrl(arcadeProjects[index]), true);
     projectsView.classList.add('has-open');
   }
   if (seek) seekCarousel(index);
@@ -556,9 +606,10 @@ function openProject(index, moveFocus = true) {
     video.load();
     video.hidden = true;
     gif.hidden = false;
-    gif.src = projectGifUrl(project);
+    showStill(gif, project);
     gif.alt = `${project.title} project demonstration`;
   } else {
+    delete gif.dataset.gif;
     gif.removeAttribute('src');
     gif.hidden = true;
     video.hidden = false;
