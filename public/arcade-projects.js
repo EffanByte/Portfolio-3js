@@ -1,5 +1,6 @@
 // Edit the summary and paragraphs here to update each project's explanation.
 // Titles match the GIF filenames in public/project-gifs.
+// Optional link: { url, label } adds a button under the summary, e.g. a play link.
 const arcadeProjects = [
   {
     id: 'water-renderer',
@@ -16,6 +17,8 @@ const arcadeProjects = [
     id: 'starship-sling',
     title: 'Starship Sling',
     file: 'Starship Sling.gif',
+    // The GIF is already at the portrait frame's size and runs everywhere, unlike WebM autoplay.
+    detailPreview: 'gif',
     category: 'Arcade game',
     summary: 'A physics-driven space game built around slingshot puzzles.',
     paragraphs: [
@@ -78,6 +81,20 @@ const arcadeProjects = [
     paragraphs: [
       'Implemented multiplayer sessions for up to four players, synchronizing player and gameplay state. Built networked held-item interactions, coffee preparation, customer orders, and RPC-based gameplay actions.',
       'Contributed character classes, combat, enemies, weapons, and companion systems, along with chunk-based procedural forest generation and game-state transitions.'
+    ]
+  },
+  {
+    id: 'whisperwood',
+    title: 'Whisperwood',
+    file: 'Whisperwood.gif',
+    detailPreview: 'gif',
+    category: 'Visual novel',
+    link: { url: 'https://rogue-6.itch.io/whisperwood', label: 'Play it on itch.io' },
+    summary: 'A short interactive story about memory and childhood nostalgia, made for Arcjam 2026.',
+    paragraphs: [
+      'Built three of the visual novel’s scenes and implemented all of the game’s core logic in Arcweave.',
+      'Designed the UI and wrote its CSS, then brought the art and recorded audio into the game. Made with a team of four.',
+      'Artwork and preview images by Aiden J., the team’s lead artist and designer.'
     ]
   }
 ];

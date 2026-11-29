@@ -1,4 +1,6 @@
 import { WeatherSound } from './weatherSound.js';
+import { ScreenSound } from './screenSound.js';
+import { RoomSound } from './roomSound.js';
 
 // Decode once on user activation; flicker frames can then play short samples
 // without media-element seeking, loading delays, or an independent tink loop.
@@ -17,6 +19,9 @@ export class LightAudio {
     this.humGain = null;
     this.voices = new Set();
     this.weather = null;
+    this.screen = null;
+    this.rooms = null;
+    this.room = null;
     this.enabled = false;
     this.hidden = false;
     this.opened = false;
@@ -84,12 +89,35 @@ export class LightAudio {
     const now = this.context.currentTime;
     this.humGain.gain.cancelScheduledValues(now);
     this.humGain.gain.setTargetAtTime(opened ? 0.018 : 0.055, now, 0.025);
+    this.rooms ??= new RoomSound(this.context, this.master);
+    this.rooms.setRoom(opened ? this.room : null);
+  }
+
+  // The portfolio room being shown (null for the corridor), and the walk
+  // between rooms. The room's background sound follows the same switches.
+  setRoom(room) {
+    this.room = room;
+    if (this.playing && this.rooms) this.rooms.setRoom(this.opened ? room : null);
+  }
+
+  playWalk(direction) {
+    if (!this.playing || !this.rooms) return false;
+    this.rooms.walk(direction);
+    return true;
   }
 
   // Thunder follows a lightning flash after a short, distance-like delay.
   playThunder() {
     if (!this.playing || this.opened || !this.weather) return false;
     this.weather.thunder(1 + Math.random() * 2.5);
+    return true;
+  }
+
+  // Arcade screen navigation: 'open' going deeper, 'close' back to the menu.
+  playScreen(kind) {
+    if (!this.playing) return false;
+    this.screen ??= new ScreenSound(this.context, this.master);
+    this.screen.play(kind);
     return true;
   }
 

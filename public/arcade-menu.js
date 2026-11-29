@@ -60,7 +60,7 @@ const projectOval = projectsView.querySelector('.project-oval');
 const carouselMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const CAROUSEL_SPEED = 16; // px per second down the rim
 const carousel = {
-  geometry: null, phase: 0, seek: null, open: -1, growsUp: false,
+  geometry: null, phase: 0, seek: null, fling: 0, open: -1, growsUp: false,
   openness: [], closeTimer: 0, raf: 0, last: 0, quiet: false
 };
 const wrap = (value, length) => ((value % length) + length) % length;
@@ -185,6 +185,7 @@ function seekCarousel(index, instant = false) {
   const g = carousel.geometry;
   if (!g) return;
   const delta = wrap(g.length / 2 - trackPosition(index) + g.length / 2, g.length) - g.length / 2;
+  carousel.fling = 0;
   if (instant) { carousel.phase += delta; carousel.seek = null; }
   else carousel.seek = carousel.phase + delta;
 }
@@ -196,7 +197,12 @@ function layoutCarousel(dt) {
     const remaining = carousel.seek - carousel.phase;
     carousel.phase += remaining * Math.min(1, dt * 7);
     if (Math.abs(remaining) < .5) { carousel.phase = carousel.seek; carousel.seek = null; }
-  } else if (carousel.open < 0 && !carouselMotion.matches) {
+  } else if (carousel.fling) {
+    // A released swipe keeps spinning and slows down.
+    carousel.phase += carousel.fling * dt;
+    carousel.fling *= Math.exp(-dt * 3.5);
+    if (Math.abs(carousel.fling) < 8) carousel.fling = 0;
+  } else if (carousel.open < 0 && !carouselMotion.matches && !carouselDrag) {
     carousel.phase += CAROUSEL_SPEED * dt;
   }
 
@@ -279,8 +285,56 @@ projectsView.addEventListener('wheel', event => {
   event.preventDefault();
   closeCarouselItem();
   carousel.seek = null;
+  carousel.fling = 0;
   carousel.phase -= event.deltaY * .5;
 }, { passive: false });
+
+// Touch and pen: drag the tapes along the rim, flick to spin them. A tap still
+// opens the tape; a drag never does.
+let carouselDrag = null, suppressCarouselClick = false;
+projectsView.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'mouse' || !event.isPrimary || !carousel.geometry) return;
+  if (event.target.closest('.projects-toolbar')) return;
+  carouselDrag = { id: event.pointerId, y: event.clientY, time: event.timeStamp, velocity: 0, moved: false };
+  suppressCarouselClick = false;
+});
+projectsView.addEventListener('pointermove', event => {
+  const drag = carouselDrag;
+  if (!drag || event.pointerId !== drag.id) return;
+  const dy = event.clientY - drag.y;
+  if (!drag.moved) {
+    if (Math.abs(dy) < 8) return;
+    drag.moved = true;
+    closeCarouselItem();
+    carousel.seek = null;
+    carousel.fling = 0;
+    try { projectsView.setPointerCapture(event.pointerId); } catch {}
+  }
+  const dt = Math.max(1, event.timeStamp - drag.time) / 1000;
+  drag.velocity = drag.velocity * .6 + (dy / dt) * .4;
+  carousel.phase += dy;
+  drag.y = event.clientY;
+  drag.time = event.timeStamp;
+});
+const endCarouselDrag = event => {
+  const drag = carouselDrag;
+  if (!drag || event.pointerId !== drag.id) return;
+  carouselDrag = null;
+  if (!drag.moved) return;
+  suppressCarouselClick = true;
+  setTimeout(() => { suppressCarouselClick = false; }, 400);
+  // A finger that stopped before lifting does not fling.
+  const still = event.timeStamp - drag.time > 90;
+  carousel.fling = still || carouselMotion.matches ? 0 : Math.max(-2400, Math.min(2400, drag.velocity));
+};
+projectsView.addEventListener('pointerup', endCarouselDrag);
+projectsView.addEventListener('pointercancel', endCarouselDrag);
+projectsView.addEventListener('click', event => {
+  if (!suppressCarouselClick) return;
+  suppressCarouselClick = false;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
 addEventListener('resize', () => { if (activeView === 'projects') measureCarousel(); });
 
 function chooseProject(index, moveFocus = false) {
@@ -481,7 +535,7 @@ document.querySelectorAll('[data-copy]').forEach(button => {
 function showContact() {
   setView('contact');
   document.querySelector('.contact-link').focus({ preventScroll: true });
-  document.getElementById('view-announcement').textContent = 'Contact details. LinkedIn, GitHub, phone, and email.';
+  document.getElementById('view-announcement').textContent = 'Contact details. LinkedIn, GitHub, and email.';
 }
 
 function showMenu() {
@@ -516,6 +570,13 @@ function openProject(index, moveFocus = true) {
   document.getElementById('project-title').textContent = project.title;
   document.getElementById('project-category').textContent = project.category;
   document.getElementById('project-summary').textContent = project.summary;
+  const play = document.getElementById('project-play');
+  play.hidden = !project.link;
+  if (project.link) {
+    play.href = project.link.url;
+    play.textContent = project.link.label;
+    play.setAttribute('aria-label', `${project.link.label} (opens in a new tab)`);
+  } else play.removeAttribute('href');
   document.getElementById('project-position').textContent = `${String(selectedProjectIndex + 1).padStart(2, '0')} / ${String(arcadeProjects.length).padStart(2, '0')}`;
   const paragraphs = project.paragraphs.map(text => {
     const paragraph = document.createElement('p');

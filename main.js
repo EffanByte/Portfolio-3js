@@ -493,6 +493,21 @@ function createPortfolioScreen() {
           closePortfolio();
         }
       }, true);
+      // Monitor sounds as the visitor moves through the portfolio screen.
+      // Each section is a room off the corridor: walking between them has
+      // its own footsteps and door, and each room its own background sound.
+      let screenView = iframe.contentDocument.body.dataset.view || 'menu';
+      iframe.contentWindow.addEventListener('arcade:view', event => {
+        const view = event.detail.view;
+        if (view === screenView) return;
+        const from = roomOfView(screenView), to = roomOfView(view);
+        screenView = view;
+        lightSound.playScreen(view === 'menu' ? 'close' : 'open');
+        if (from !== to) {
+          lightSound.playWalk(to ? 'enter' : 'leave');
+          lightSound.setRoom(to);
+        }
+      });
       screenLoaded = true;
       status.hidden = true;
       requestRender();
@@ -516,7 +531,12 @@ async function openPortfolio() {
   await createPortfolioScreen();
 }
 
+function roomOfView(view) {
+  return { projects: 'monitors', detail: 'monitors', experience: 'records', contact: 'reception' }[view] || null;
+}
+
 function closePortfolio() {
+  lightSound.setRoom(null);
   if (!opened) return;
   opened = false;
   syncSpotlightFlicker();
