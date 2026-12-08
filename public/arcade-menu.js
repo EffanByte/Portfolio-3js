@@ -195,7 +195,8 @@ function buildProjectCards() {
       chooseProject(index);
       // Only keyboard focus spins the tape to the middle; a mouse press must not
       // move the card out from under the pointer before the click lands.
-      if (!carousel.quiet) openCarouselItem(index, card.matches(':focus-visible'));
+      // So does the cabinet's joystick (window.arcadeSteering, set by the page around it).
+      if (!carousel.quiet) openCarouselItem(index, card.matches(':focus-visible') || window.arcadeSteering === true);
     });
     card.addEventListener('blur', event => {
       if (!projectCards.includes(event.relatedTarget)) closeCarouselItem();
@@ -723,17 +724,20 @@ function layoutCv() {
   renderCvSpread();
 }
 
+// Put sheet `index` (or nothing) on a page element.
+function fillCvPage(page, index) {
+  const blocks = cvSheets[index] ?? [];
+  const flow = page.querySelector('.cv-flow');
+  flow.replaceChildren(...blocks.map(i => cvBlocks[i]));
+  // A single piece taller than the page scrolls rather than being cut off.
+  flow.classList.toggle('is-scrolling', flow.scrollHeight > flow.clientHeight + 1);
+  page.querySelector('.cv-folio').textContent = blocks.length ? `- ${index + 1} -` : '';
+}
+
 function renderCvSpread() {
   const per = cvPerSpread(), spreads = Math.max(1, Math.ceil(cvSheets.length / per));
   cvSpread = Math.min(Math.max(0, cvSpread), spreads - 1);
-  cvPages.forEach((page, side) => {
-    const index = cvSpread * per + side, blocks = side < per ? cvSheets[index] ?? [] : [];
-    const flow = page.querySelector('.cv-flow');
-    flow.replaceChildren(...blocks.map(i => cvBlocks[i]));
-    // A single piece taller than the page scrolls rather than being cut off.
-    flow.classList.toggle('is-scrolling', flow.scrollHeight > flow.clientHeight + 1);
-    page.querySelector('.cv-folio').textContent = blocks.length ? `- ${index + 1} -` : '';
-  });
+  cvPages.forEach((page, side) => fillCvPage(page, side < per ? cvSpread * per + side : -1));
   const pad = n => String(n).padStart(2, '0');
   document.getElementById('cv-position').textContent = `${pad(cvSpread + 1)} / ${pad(spreads)}`;
   document.getElementById('cv-previous').disabled = cvSpread === 0;
@@ -766,20 +770,79 @@ function revealCv() {
 function closeCv() {
   clearTimeout(cvOpenTimer);
   clearTimeout(cvTurnTimer);
-  cvTurning = 0;
+  if (cvTurning) {
+    // Leaving mid-turn: settle on the page it was turning to.
+    cvSpread += cvTurning;
+    cvTurning = 0;
+    cvFlip = null;
+    cvLeaf.hidden = true;
+    cvPages.forEach(page => { page.style.clipPath = ''; });
+  }
   if (cvView.classList.contains('is-open')) paperSound('close');
-  cvView.classList.remove('is-open', 'is-turning');
+  cvView.classList.remove('is-open', 'is-flipping');
 }
 
+// Turning a page, the writing stays on the paper, as in a real book. The
+// leaf carries its front page's writing as it lifts off and its back page's
+// as it comes down on the other side, squeezed against the spine as the
+// corridor draws it; the page it uncovers already shows its own writing.
+// The corridor reports the leaf's angle on each frame it draws ('flip').
+const cvLeaf = document.getElementById('cv-leaf');
+let cvFlip = null;
+
 function turnCv(direction) {
-  const next = cvSpread + direction, spreads = Math.ceil(cvSheets.length / cvPerSpread());
-  if (cvTurning || !cvView.classList.contains('is-open') || next < 0 || next >= spreads) return;
+  const per = cvPerSpread(), from = cvSpread, to = from + direction;
+  const spreads = Math.ceil(cvSheets.length / per);
+  if (cvTurning || !cvView.classList.contains('is-open') || to < 0 || to >= spreads) return;
   paperSound('turn');
-  // The writing lifts off with the leaf and the next page's comes down once it has turned.
   cvTurning = direction;
-  cvView.classList.add('is-turning');
+  const [left, right] = cvPages;
+  if (per === 2) {
+    // Forward: the right page lifts, showing the next right page beneath;
+    // its back is the next left page. Backward is the mirror image.
+    cvFlip = direction > 0
+      ? { onRight: from * 2 + 1, onLeft: to * 2, uncovered: right, sheet: to * 2 + 1 }
+      : { onLeft: from * 2, onRight: to * 2 + 1, uncovered: left, sheet: to * 2 };
+  } else {
+    // One page: forward, the page lifts off towards the spine with the next
+    // beneath; backward, the previous page comes down over this one.
+    cvFlip = direction > 0 ? { onRight: from, uncovered: left, sheet: to } : { onRight: to };
+  }
+  cvFlip.side = null;
+  if (cvFlip.uncovered) fillCvPage(cvFlip.uncovered, cvFlip.sheet);
+  cvView.classList.add('is-flipping');
+  placeCvLeaf(0);
   cvTurnTimer = setTimeout(finishCvTurn, CV_TURN_FALLBACK_MS);
   window.dispatchEvent(new CustomEvent('arcade:book-turn', { detail: { dir: direction } }));
+}
+
+// The leaf at `angle`: 0 lying where it starts, pi lying on the other side.
+function placeCvLeaf(angle) {
+  if (!cvFlip) return;
+  const c = Math.cos(angle), k = Math.abs(c), single = cvPerSpread() === 1;
+  const onRight = cvTurning > 0 ? c > 0 : c < 0;
+  const sheet = onRight ? cvFlip.onRight : cvFlip.onLeft;
+  const shown = sheet !== undefined && k > .01;
+  const side = onRight ? 'right' : 'left';
+  if (side !== cvFlip.side) {
+    cvFlip.side = side;
+    // A single page has no left: its leaf is the page itself, hinged on the left.
+    cvLeaf.classList.toggle('cv-page-right', onRight && !single);
+    cvLeaf.classList.toggle('cv-page-left', !onRight || single);
+    if (sheet !== undefined) fillCvPage(cvLeaf, sheet);
+  }
+  cvLeaf.hidden = !shown;
+  // Hinged at the spine: the right page's left edge, the left page's right edge.
+  const hingeLeft = onRight || single;
+  cvLeaf.style.transformOrigin = hingeLeft ? '0 0' : '100% 0';
+  cvLeaf.style.transform = `scaleX(${k.toFixed(4)})`;
+  cvLeaf.style.opacity = (.55 + .45 * k).toFixed(3);
+  // The page beneath is hidden where the leaf covers it.
+  const [left, right] = cvPages;
+  const under = single || !onRight ? left : right;
+  const cover = shown ? `${(k * 100).toFixed(2)}%` : '0%';
+  under.style.clipPath = hingeLeft ? `inset(0 0 0 ${cover})` : `inset(0 ${cover} 0 0)`;
+  (under === left ? right : left).style.clipPath = '';
 }
 
 function finishCvTurn() {
@@ -787,8 +850,11 @@ function finishCvTurn() {
   if (!cvTurning) return;
   cvSpread += cvTurning;
   cvTurning = 0;
+  cvFlip = null;
   renderCvSpread();
-  cvView.classList.remove('is-turning');
+  cvLeaf.hidden = true;
+  cvPages.forEach(page => { page.style.clipPath = ''; });
+  cvView.classList.remove('is-flipping');
 }
 
 addEventListener('arcade:book', event => {
@@ -796,6 +862,7 @@ addEventListener('arcade:book', event => {
   const { state } = event.detail;
   if (state === 'cover' && !cvCovered) { cvCovered = true; paperSound('open'); }
   else if (state === 'open') revealCv();
+  else if (state === 'flip') placeCvLeaf(event.detail.angle);
   else if (state === 'turned') finishCvTurn();
 });
 addEventListener('resize', layoutCv);

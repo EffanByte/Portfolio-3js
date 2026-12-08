@@ -929,7 +929,7 @@
 
   // The menu shows the writing when the pages lie flat, and swaps it when a
   // leaf has turned: 'cover' as the cover starts to open, then 'open', 'turned'.
-  const bookEvent = state => dispatchEvent(new CustomEvent('arcade:book', { detail: { state } }));
+  const bookEvent = (state, angle) => dispatchEvent(new CustomEvent('arcade:book', { detail: { state, angle } }));
   function stepBook(t) {
     const dt = Math.min(.1, Math.max(0, t - book.last)), was = book.t;
     book.last = t;
@@ -1027,6 +1027,8 @@
     // Turning a page: a leaf swings over the spine.
     if (book.flip) {
       const p = smooth((t - book.flip.start) / BOOK_FLIP), a = p * Math.PI, ca = Math.cos(a);
+      // The page's writing turns with it (arcade-menu.js).
+      bookEvent('flip', a);
       const forward = book.flip.dir > 0, w = Math.round(pw * Math.abs(ca)), shade = .45 + .5 * Math.abs(ca);
       // Which side of the spine the leaf is over right now.
       const right = forward ? ca > 0 : ca < 0;
@@ -1251,8 +1253,13 @@
     clockT += acc; acc = 0;
     renderFrame(clockT);
   }
+  // The cabinet page loads this screen hidden ahead of the click and marks
+  // the frame data-parked: one still frame is drawn, and the loop waits for
+  // 'arcade:resume' when the game starts.
+  const parked = () => { try { return !!frameElement?.hasAttribute('data-parked'); } catch { return false; } };
+  addEventListener('arcade:resume', () => start());
   function start() {
-    if (running || motionQuery.matches || document.hidden) return;
+    if (running || motionQuery.matches || document.hidden || parked()) return;
     running = true; last = performance.now();
     raf = requestAnimationFrame(frame);
   }

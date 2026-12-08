@@ -485,7 +485,10 @@ body[data-view="cv"] main { position: absolute; inset: 0; padding: 0; }
 .cv-flow { height: 100%; overflow: hidden; }
 .cv-flow.is-scrolling { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ink-soft) transparent; }
 #cv-view.is-open .cv-page:not(.cv-measure) { visibility: visible; opacity: 1; animation: ink-in 300ms steps(4, end); }
-#cv-view.is-open.is-turning .cv-page:not(.cv-measure) { opacity: 0; animation: none; transition: opacity 60ms steps(2, end); }
+/* The turning leaf: the menu script squeezes it against the spine in step
+   with the leaf the corridor draws. */
+.cv-leaf { pointer-events: none; animation: none !important; }
+#cv-view.is-flipping .cv-page { pointer-events: none; }
 .cv-folio { position: absolute; left: 0; right: 0; bottom: 8px; margin: 0; color: var(--ink-soft); font-size: 11px; text-align: center; letter-spacing: .1em; }
 .cv-page p, .cv-page h3, .cv-page dl { margin: 0; }
 .cv-head { position: relative; margin-bottom: 4px; }
@@ -534,6 +537,16 @@ body[data-view="cv"] main { position: absolute; inset: 0; padding: 0; }
   .cv-page-left { width: 100%; padding-left: 32px; padding-right: 18px; }
   .cv-page-right { display: none; }
 }
+
+/* ---------- Steered from the cabinet's joystick and buttons ---------- */
+/* Focus moved by the cabinet's controls is not keyboard focus, so it would
+   show no ring; the page around adds .is-steering until the mouse moves here. */
+.is-steering :is(.back-button, .step-button, .project-play, .contact-link, .cv-link, .experience-row):focus {
+  outline: 2px solid var(--blood-hi); outline-offset: 3px;
+}
+.is-steering .experience-row:focus { outline-offset: -2px; }
+.is-steering .contact-link:focus { color: var(--blood-hi); transform: translateY(-6px); outline-offset: 7px; }
+.is-steering .cv-link:focus { outline-color: var(--ink-red); outline-offset: 1px; }
 
 /* ---------- Motion ---------- */
 @keyframes roll { to { transform: translateY(700%); } }

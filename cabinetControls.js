@@ -54,6 +54,26 @@ const inCap = center => {
   };
 };
 
+// The ball: the stick's vertices within its top 3.5 cm along the panel normal.
+function ballOf(geometry) {
+  const position = geometry.attributes.position, index = geometry.index.array;
+  const point = new THREE.Vector3();
+  let top = -Infinity;
+  for (const i of index) top = Math.max(top, point.fromBufferAttribute(position, i).dot(PANEL_NORMAL));
+  const center = new THREE.Vector3(), seen = new Set();
+  for (const i of index) {
+    if (seen.has(i) || point.fromBufferAttribute(position, i).dot(PANEL_NORMAL) < top - 0.035) continue;
+    seen.add(i);
+    center.add(point);
+  }
+  center.divideScalar(Math.max(1, seen.size));
+  let radius = 0;
+  for (const i of seen) radius = Math.max(radius, point.fromBufferAttribute(position, i).distanceTo(center));
+  return { center, radius };
+}
+
+const projected = new THREE.Vector3(), edge = new THREE.Vector3(), cameraRight = new THREE.Vector3();
+
 export class CabinetControls {
   constructor(cabinet, requestRender) {
     this.requestRender = requestRender;
@@ -96,6 +116,10 @@ export class CabinetControls {
       mesh.castShadow = mesh.receiveShadow = true;
     }
 
+    // Where the ball sits (the top of the stick) and the caps, for pointing at them.
+    this.body = body;
+    this.targetPoints = { stick: ballOf(stickGeometry), yes: { center: BUTTONS.yes.clone().addScaledVector(PANEL_NORMAL, 0.006), radius: BUTTON_RADIUS }, back: { center: BUTTONS.back.clone().addScaledVector(PANEL_NORMAL, 0.006), radius: BUTTON_RADIUS } };
+
     this.tiltTarget = new THREE.Vector2();
     this.tiltPosition = new THREE.Vector2();
     this.tiltVelocity = new THREE.Vector2();
@@ -110,6 +134,56 @@ export class CabinetControls {
     this.tiltTarget.set(x, y).clampLength(0, 1);
     this.holdUntil = performance.now() + hold;
     this.wake();
+  }
+
+  // Hold the stick over: it stays there until release().
+  hold(x, y) {
+    this.tiltTarget.set(x, y).clampLength(0, 1);
+    this.holdUntil = Infinity;
+    this.wake();
+  }
+
+  release() {
+    this.holdUntil = 0;
+    this.wake();
+  }
+
+  // Which control is under the page point (x, y): 'stick', 'yes', 'back' or
+  // null, with its centre on the page. Targets are a little larger than the
+  // parts themselves, which are small at reading distance.
+  hit(x, y, camera) {
+    let best = null;
+    for (const target of this.onPage(camera)) {
+      const distance = Math.hypot(x - target.x, y - target.y), reach = target.r * 1.35 + 6;
+      if (distance < reach && (!best || distance / reach < best.score)) best = { ...target, score: distance / reach };
+    }
+    return best;
+  }
+
+  // Whether (x, y) is on or around the panel the three controls sit on.
+  near(x, y, camera) {
+    const targets = this.onPage(camera);
+    if (!targets.length) return false;
+    const pad = Math.max(...targets.map(target => target.r)) * 2.5 + 12;
+    return x > Math.min(...targets.map(t => t.x)) - pad && x < Math.max(...targets.map(t => t.x)) + pad
+      && y > Math.min(...targets.map(t => t.y)) - pad && y < Math.max(...targets.map(t => t.y)) + pad;
+  }
+
+  // Each control's centre and radius on the page, in CSS pixels.
+  onPage(camera) {
+    this.body.updateWorldMatrix(true, false);
+    cameraRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    const scale = this.body.matrixWorld.getMaxScaleOnAxis(), targets = [];
+    for (const [name, { center, radius }] of Object.entries(this.targetPoints)) {
+      projected.copy(center).applyMatrix4(this.body.matrixWorld);
+      edge.copy(projected).addScaledVector(cameraRight, radius * scale).project(camera);
+      projected.project(camera);
+      if (projected.z > 1) continue;
+      const px = (1 + projected.x) * innerWidth / 2, py = (1 - projected.y) * innerHeight / 2;
+      const r = Math.hypot((edge.x - projected.x) * innerWidth / 2, (edge.y - projected.y) * innerHeight / 2);
+      targets.push({ name, x: px, y: py, r });
+    }
+    return targets;
   }
 
   press(name) {

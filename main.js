@@ -457,7 +457,8 @@ function resetLook() {
 // the screen, wherever the turn has put it, so small movements never nudge it.
 function lookFromPointer(clientX, clientY) {
   const { rect } = look.limits ?? {};
-  if (!rect) return;
+  // Reaching for the stick or a button never turns the head out from under it.
+  if (!rect || stickDrag || overControl) return;
   if (look.targetX || look.targetY) {
     const zone = look.zone;
     if (zone && clientX >= zone.left && clientX <= zone.right && clientY >= zone.top && clientY <= zone.bottom) setLookTarget(0, 0);
@@ -693,7 +694,8 @@ function positionPortfolioScreen() {
 
 function createPortfolioScreen() {
   if (opening) return opening;
-  // HTML, artwork and project media are only requested after the first click.
+  // Usually built ahead of the click (preloadPortfolio), hidden and parked;
+  // project media are only requested once the visitor opens Projects.
   opening = new Promise(resolve => {
     finishOpening = resolve;
     const surface = document.createElement('div');
@@ -705,6 +707,8 @@ function createPortfolioScreen() {
     iframe.title = "Effan's portfolio";
     iframe.className = 'arcade-screen-frame';
     iframe.src = '/arcadescreen.html';
+    // Built before the game starts, the screen holds still until it does.
+    iframe.toggleAttribute('data-parked', !opened);
     iframe.addEventListener('load', () => {
       if (screenSurface !== surface) { resolve(null); return; }
       wireScreenToControls(iframe);
@@ -734,8 +738,9 @@ function createPortfolioScreen() {
       iframe.contentWindow.addEventListener('arcade:paper', event => lightSound.playPaper(event.detail.kind));
       screenLoaded = true;
       clearTimeout(slowScreenTimer);
-      status.hidden = true;
-      delete status.dataset.slowScreen;
+      // Only the slow-loading notice is this screen's to clear; it now often
+      // loads before any click, while the line may say something else.
+      if (status.dataset.slowScreen) { status.hidden = true; delete status.dataset.slowScreen; }
       requestRender();
       finishOpening = null;
       resolve(iframe);
@@ -776,18 +781,27 @@ function wireScreenToControls(iframe) {
   page.addEventListener('pointerover', event => {
     if (event.pointerType === 'mouse') moveTo(event.target.closest?.(interactive));
   });
-  page.addEventListener('focusin', event => moveTo(event.target.closest?.(interactive)));
+  page.addEventListener('focusin', event => {
+    // Clicking the cabinet's controls takes focus out of the page; steering
+    // carries on from here.
+    lastScreenFocus = event.target;
+    moveTo(event.target.closest?.(interactive));
+  });
   // The page covers the screen, so pointing anywhere on it while the head is
   // turned is pointing back at the machine.
   page.addEventListener('pointermove', event => {
-    if (event.pointerType === 'mouse' && (look.targetX || look.targetY)) setLookTarget(0, 0);
+    if (event.pointerType !== 'mouse') return;
+    if (look.targetX || look.targetY) setLookTarget(0, 0);
+    page.documentElement.classList.remove('is-steering');
   });
   page.addEventListener('keydown', event => {
     const direction = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key];
-    if (direction) {
-      keyedAt = performance.now();
-      controls?.tilt(...direction, 200);
-    } else if (event.key === 'Escape') controls?.press('back');
+    // Keys sent by the cabinet's own controls have already moved them.
+    if (direction) keyedAt = performance.now();
+    if (steering) return;
+    page.documentElement.classList.remove('is-steering');
+    if (direction) controls?.tilt(...direction, 200);
+    else if (event.key === 'Escape') controls?.press('back');
   }, true);
   page.addEventListener('wheel', event => {
     if (Math.abs(event.deltaY) >= Math.abs(event.deltaX)) controls?.tilt(0, -Math.sign(event.deltaY), 160);
@@ -799,10 +813,174 @@ function wireScreenToControls(iframe) {
   }, true);
   // Keyboard activation arrives as a click with no pointer behind it.
   page.addEventListener('click', event => {
-    const element = event.detail === 0 && event.target.closest?.(interactive);
+    const element = event.detail === 0 && !steering && event.target.closest?.(interactive);
     if (element) choose(element);
   }, true);
 }
+
+// ---------- Playing the screen with the cabinet's controls ----------
+// Drag the joystick's ball to push it; each push moves once on the screen,
+// repeating while it is held over. On a touch screen, tapping the side of the
+// ball pushes that way. The green button chooses, the red one goes back. They
+// reach the screen as its own arrow, Enter and Escape keys, so each view
+// responds as it does to the keyboard; where a view has no use for an arrow,
+// focus moves to the nearest control that way, or the page scrolls.
+let steering = false, stickDrag = null, overControl = null, lastScreenFocus = null;
+const STICK_THROW = 38, PUSH_AT = 0.6, CENTRE_AT = 0.35, REPEAT_FIRST = 500, REPEAT_NEXT = 170;
+const KEY_OF = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+const TILT_OF = { up: [0, 1], down: [0, -1], left: [-1, 0], right: [1, 0] };
+
+function screenFrame() {
+  const frame = screenSurface?.querySelector('iframe');
+  return opened && screenLoaded && !transition && frame?.contentDocument ? frame : null;
+}
+
+const focusable = 'button:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+function isShown(element) {
+  return element.getClientRects().length > 0 && !element.closest('[hidden], [aria-hidden="true"], [inert]')
+    && element.ownerDocument.defaultView.getComputedStyle(element).visibility !== 'hidden';
+}
+
+// The nearest control in `direction`, preferring ones straight that way.
+function nearestThatWay(page, from, direction) {
+  const [dx, dy] = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[direction];
+  const centre = element => { const box = element.getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; };
+  const [x0, y0] = from ? centre(from) : [0, 0];
+  let best = null, bestScore = Infinity;
+  for (const element of page.querySelectorAll(focusable)) {
+    if (element === from || !isShown(element)) continue;
+    const [x, y] = centre(element);
+    const along = (x - x0) * dx + (y - y0) * dy, across = Math.abs((x - x0) * dy - (y - y0) * dx);
+    if (from && along <= 4) continue;
+    const score = along + across * 2.5;
+    if (score < bestScore) { best = element; bestScore = score; }
+  }
+  return best;
+}
+
+function scrollThatWay(element, direction) {
+  if (direction !== 'up' && direction !== 'down') return false;
+  for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
+    const style = node.ownerDocument.defaultView.getComputedStyle(node);
+    if (!/(auto|scroll)/.test(style.overflowY) || node.scrollHeight <= node.clientHeight + 1) continue;
+    const before = node.scrollTop;
+    node.scrollTop += direction === 'down' ? 60 : -60;
+    if (node.scrollTop !== before) return true;
+  }
+  return false;
+}
+
+function sendToScreen(action) {
+  const frame = screenFrame();
+  if (!frame) return;
+  const page = frame.contentDocument, view = frame.contentWindow;
+  page.documentElement.classList.add('is-steering');
+  // Start from what the visitor sees chosen: on the menu the highlighted
+  // tape (the mouse may have highlighted another than the focused one),
+  // otherwise the focused control, or else the first one in the view.
+  // Focusing it inside the page also focuses the frame; focusing the frame
+  // element itself would drop the page's focus back to its body.
+  const focused = page.activeElement !== page.body ? page.activeElement : lastScreenFocus;
+  const active = focused?.isConnected && focused.ownerDocument === page && isShown(focused) ? focused : null;
+  const highlighted = page.querySelector('.terminal-key.is-selected');
+  let target = highlighted && isShown(highlighted) && (!active || active.matches('.terminal-key')) ? highlighted : active;
+  target ??= nearestThatWay(page, null, 'down');
+  if (target && page.activeElement !== target) target.focus({ preventScroll: true });
+  const key = action === 'yes' ? 'Enter' : action === 'back' ? 'Escape' : KEY_OF[action];
+  steering = true;
+  view.arcadeSteering = true;
+  try {
+    const event = new view.KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true });
+    const handled = !(target ?? page.body).dispatchEvent(event);
+    if (handled) return;
+    if (action === 'yes') {
+      if (!target) return;
+      // A link to another site opens from this page, which has the click's
+      // permission to open a tab.
+      const link = target.closest('a[href]');
+      if (link && (link.target === '_blank' || link.protocol === 'mailto:')) window.open(link.href, '_blank', 'noopener,noreferrer');
+      else if (target.matches('button, a[href], [role="button"]')) target.click();
+    } else if (action !== 'back') {
+      if (scrollThatWay(target, action)) return;
+      nearestThatWay(page, target, action)?.focus({ preventScroll: false });
+    }
+  } finally {
+    steering = false;
+    view.arcadeSteering = false;
+  }
+}
+
+function pushStick(direction) {
+  sendToScreen(direction);
+  if (stickDrag) stickDrag.repeatAt = performance.now() + (stickDrag.repeats++ ? REPEAT_NEXT : REPEAT_FIRST);
+}
+
+function setControlCursor(value) {
+  if (canvas.style.cursor !== value) canvas.style.cursor = value;
+}
+
+canvas.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !controls) return;
+  const target = screenFrame() && controls.hit(event.clientX, event.clientY, camera);
+  if (!target) return;
+  event.preventDefault();
+  if (target.name === 'stick') {
+    stickDrag = { id: event.pointerId, x0: event.clientX, y0: event.clientY, ball: target, direction: null, moved: false, repeats: 0, repeatAt: Infinity, timer: 0 };
+    canvas.setPointerCapture(event.pointerId);
+    setControlCursor('grabbing');
+    stickDrag.timer = setInterval(() => {
+      if (stickDrag?.direction && performance.now() >= stickDrag.repeatAt) pushStick(stickDrag.direction);
+    }, 40);
+  } else {
+    controls.press(target.name);
+    sendToScreen(target.name);
+  }
+});
+canvas.addEventListener('pointermove', event => {
+  if (stickDrag && event.pointerId === stickDrag.id) {
+    const dx = event.clientX - stickDrag.x0, dy = event.clientY - stickDrag.y0;
+    const amount = Math.min(1, Math.hypot(dx, dy) / STICK_THROW);
+    if (Math.hypot(dx, dy) > 6) stickDrag.moved = true;
+    const tilt = Math.hypot(dx, dy) ? [dx / Math.hypot(dx, dy) * amount, -dy / Math.hypot(dx, dy) * amount] : [0, 0];
+    controls.hold(...tilt);
+    // Pushed far enough one way, it moves once; it has to come back
+    // towards the middle (or swing round) before it moves again.
+    const direction = amount < PUSH_AT ? null : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+    if (direction && direction !== stickDrag.direction) {
+      stickDrag.direction = direction;
+      stickDrag.repeats = 0;
+      pushStick(direction);
+    } else if (amount < CENTRE_AT) stickDrag.direction = null;
+    return;
+  }
+  if (event.pointerType !== 'mouse') return;
+  const frame = screenFrame();
+  const hit = frame && controls?.hit(event.clientX, event.clientY, camera)?.name;
+  // Anywhere around the panel counts, so the head holds still on the way to a button.
+  overControl = hit || (frame && controls?.near(event.clientX, event.clientY, camera) ? 'panel' : null);
+  setControlCursor(hit === 'stick' ? 'grab' : hit ? 'pointer' : '');
+});
+function endStickDrag(event) {
+  if (!stickDrag || event.pointerId !== stickDrag.id) return;
+  const drag = stickDrag;
+  stickDrag = null;
+  clearInterval(drag.timer);
+  setControlCursor(overControl === 'stick' ? 'grab' : '');
+  // A tap on the side of the ball pushes it that way.
+  if (event.type === 'pointerup' && !drag.moved && !drag.repeats) {
+    const ox = event.clientX - drag.ball.x, oy = event.clientY - drag.ball.y;
+    if (Math.hypot(ox, oy) > drag.ball.r * 0.3) {
+      const direction = Math.abs(ox) > Math.abs(oy) ? (ox > 0 ? 'right' : 'left') : (oy > 0 ? 'down' : 'up');
+      controls.tilt(...TILT_OF[direction], 170);
+      sendToScreen(direction);
+      return;
+    }
+  }
+  controls.release();
+}
+canvas.addEventListener('pointerup', endStickDrag);
+canvas.addEventListener('pointercancel', endStickDrag);
+canvas.addEventListener('pointerleave', () => { if (!stickDrag) { overControl = null; setControlCursor(''); } });
 
 // Put a coin in the slot. With `start`, the game starts once it lands.
 function insertCoin(start = false) {
@@ -867,8 +1045,19 @@ async function openPortfolio() {
     status.dataset.slowScreen = 'true';
     status.hidden = false;
   }, 2500);
-  const iframe = await createPortfolioScreen();
+  const ready = createPortfolioScreen();
+  resumeScreen();
+  const iframe = await ready;
   if (opened) showCredits(iframe, playing);
+}
+
+// Let a screen that was loaded ahead of time start moving.
+function resumeScreen() {
+  const frame = screenSurface?.querySelector('iframe');
+  if (!frame?.hasAttribute('data-parked')) return;
+  frame.removeAttribute('data-parked');
+  // Not loaded yet, it starts by itself once it is.
+  try { frame.contentWindow?.dispatchEvent(new Event('arcade:resume')); } catch { /* not ready */ }
 }
 
 function roomOfView(view) {
@@ -904,36 +1093,27 @@ function closePortfolio() {
   opening = null;
   screenLoaded = false;
   moveToView(false, 800);
+  // Have a fresh screen waiting for the next game, once the zoom out is over.
+  setTimeout(schedulePortfolioPreload, 1000);
 }
-// Warm the browser cache with the portfolio screen once the scene is idle, or
-// as soon as someone points at or focuses the cabinet, so the zoom never waits
-// for it. Only the files are fetched; the iframe itself is still created on click.
-// Plain low-priority fetches fill the regular HTTP cache that the iframe's
-// styles, scripts and font are loaded from. (<link rel="prefetch"> is kept
-// separately for page navigations, and the 8 KB page itself is cached per
-// frame, so it is left to load on click.)
-const portfolioFiles = [
-  '/arcade-menu.css', '/arcade-projects.js', '/arcade-experience.js', '/arcade-cv.js',
-  '/arcade-menu.js', '/arcade-horror.js', '/arcade-assets/PixelifySans.ttf',
-  '/arcade-assets/chevron-left.svg', '/arcade-assets/chevron-right.svg'
-];
-let portfolioPrefetched = false;
-function prefetchPortfolio() {
-  if (portfolioPrefetched || opened) return;
-  portfolioPrefetched = true;
-  for (const url of portfolioFiles) {
-    // Reading the body lets the response finish and be stored in the cache.
-    fetch(url, { priority: 'low' }).then(response => response.arrayBuffer()).catch(() => {});
-  }
+// Build the portfolio screen in the background once the scene is idle, or as
+// soon as someone points at or focuses the cabinet, so starting a game only
+// has to show it. It loads hidden and parked: its page, scripts and font
+// arrive and its corridor draws one still frame, then nothing runs until the
+// game starts. A finished game's screen is discarded (closePortfolio) and the
+// next one is built the same way.
+function preloadPortfolio() {
+  if (opened || !cabinet) return;
+  void createPortfolioScreen();
 }
-function schedulePortfolioPrefetch() {
+function schedulePortfolioPreload() {
   // Respect data-saver: then only an actual hover or focus triggers it.
   if (navigator.connection?.saveData) return;
-  if ('requestIdleCallback' in window) requestIdleCallback(prefetchPortfolio, { timeout: 4000 });
-  else setTimeout(prefetchPortfolio, 1500);
+  if ('requestIdleCallback' in window) requestIdleCallback(preloadPortfolio, { timeout: 4000 });
+  else setTimeout(preloadPortfolio, 1500);
 }
-enterButton.addEventListener('pointerenter', prefetchPortfolio);
-enterButton.addEventListener('focus', prefetchPortfolio);
+enterButton.addEventListener('pointerenter', preloadPortfolio);
+enterButton.addEventListener('focus', preloadPortfolio);
 enterButton.addEventListener('click', startGame);
 coinButton.addEventListener('click', () => insertCoin());
 coinButton.addEventListener('pointerenter', () => coinSlot?.hover(true));
@@ -1002,7 +1182,7 @@ new GLTFLoader().load('/arcade-machine/Arcade_Machine.glb', gltf => {
   updateSoundButton();
   soundButton.hidden = false;
   requestRender();
-  schedulePortfolioPrefetch();
+  schedulePortfolioPreload();
 }, undefined, error => {
   showPortfolioFallback('The arcade could not load.');
   console.error('Could not load the arcade cabinet:', error);
