@@ -3,7 +3,9 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 [hidden] { display: none !important; }
 #enter-arcade { position: fixed; z-index: 2; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 #enter-arcade:focus-visible { outline: 1px solid #83a793; outline-offset: 8px; }
-.arcade-screen-surface { position: fixed; z-index: 1; transform-origin: top left; }
+#insert-coin { position: fixed; z-index: 3; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#insert-coin:focus-visible { outline: 1px solid #ff8a6a; outline-offset: 2px; }
+.arcade-screen-surface { position: fixed; left: 0; top: 0; z-index: 1; transform-origin: 0 0; }
 .arcade-screen-frame { display: block; width: 100%; height: 100%; border: 0; background: #080d0b; }
 .zoom-out-button { position: fixed; z-index: 3; right: 24px; bottom: 18px; width: 40px; height: 40px; padding: 0; border: 1px solid #39483f; border-radius: 50%; background: #080d0b; color: #c8d8ce; font: 24px/1 system-ui, sans-serif; cursor: pointer; }
 .zoom-out-button:hover { background: #17221c; }

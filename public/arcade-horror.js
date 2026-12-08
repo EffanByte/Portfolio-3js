@@ -59,10 +59,13 @@
 
   let W = 0, H = 0, focal = 1, cx = 0, cy = 0;
   let image, pixels, lum, redness, rowShift;
-  let colDx, colZ, colFog, colDrip, rowDy, rowZ, rowFog;
+  let colDx, colDirX, colDirZ, colZ, colFog, colDrip, rowDy, rowZ, rowFog;
   let depth, mask, gLamp, gAmb, gPrev, gNear, gNext, gConst, gRed, gRedConst, gRedPulse, geometryDirty = true;
   const lamp = new Float32Array(LAMPS);
-  const lampPad = new Float32Array(LAMPS + 2);
+  // Corridor lamps padded with a zero each side, then the current room's
+  // three light levels at ROOM_SLOT. A pixel's gLamp picks its three.
+  const ROOM_SLOT = LAMPS + 2;
+  const lampPad = new Float32Array(LAMPS + 5);
   const roomLevel = new Float32Array(3);
   let master = 1, redPulse = 1;
   let parallaxX = 0, parallaxY = 0, targetX = 0, targetY = 0;
@@ -340,15 +343,34 @@
   };
 
   // ---------- Walking between rooms ----------
-  // A tape walks the camera down the corridor toward a door, cuts to black on
-  // a tracking tear, then the room is revealed as the door swings open.
-  // Leaving reverses it. Any click or key press skips to the end.
+  // Projects and Experience are behind side doors. A tape walks you down the
+  // corridor along a curve, turning toward the door as it swings open into
+  // the room; you pause while it opens, step through, and it shuts behind
+  // you. Pixels in the open doorway trace the room itself, so it is one
+  // continuous shot. Going back plays the walk in reverse as a tape rewind.
+  // Contact is straight ahead: a short walk, a tracking tear, then the room.
+  // Any click or key press skips to the end.
   const ROOM_OF = { menu: 'corridor', projects: 'monitors', detail: 'monitors', experience: 'records', contact: 'reception' };
-  // Which side the door is on: the camera turns toward it while walking.
-  const DOOR_SIDE = { monitors: -1, records: 1, reception: 0 };
+  // The right-hand door is the corridor's first; the left-hand one sits just past it.
+  const LEFT_DOOR_Z = 4.4, DOOR_JAMB = .08, OPENING = DOOR_WIDTH - DOOR_JAMB;
+  const ROOM_DOORS = { monitors: { side: -1, z0: LEFT_DOOR_Z }, records: { side: 1, z0: DOOR_START } };
+  // How far inside the room its usual camera stands from the doorway.
+  const ROOM_SET_BACK = .6;
+  // Side walk timeline (seconds): walk up, pause while the door opens, step
+  // through, the door closes behind. Rewinding out takes LEAVE_SIDE.
+  const ENTER_SIDE = 1.8, LEAVE_SIDE = 1, WALK_UP = 1, STEP_IN = 1.15;
+  const SWING_START = .6, SWING_END = 1.2, SHUT_START = 1.5, SWING_MAX = 1.75, STRIDE = 1.3;
+  // Straight walk to Contact.
   const WALK = .3, DARK = .12, OPEN = .26, FADE = .14, BACK = .32, WALK_DIST = 2.4;
-  let scene = 'corridor', camZ = 0, panX = 0, trans = null;
+  const CORRIDOR_FRAC = .64;
+  let scene = 'corridor', trans = null;
+  // Camera: position in the current scene, height bob, and turn (radians,
+  // positive to the right). In a room only roomCamW (depth) moves.
+  let camX = 0, camY = 0, camZ = 0, yaw = 0, roomCamW = 0, viewFrac = null, poseDirty = false;
+  // The side door being walked through, and how far it has swung open.
+  const portal = { room: null, door: null, swing: 0, hingeU: 0, dirU: 1, dirW: 0 };
   const fx = { blank: false, open: 1, side: 1, dim: 1 };
+  const smooth = v => (v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v));
 
   function setScene(name) {
     if (scene === name) return;
@@ -357,10 +379,71 @@
     // It does not follow you in; it turns up after the lights next go out.
     if (name !== 'corridor') roomFigure = false;
   }
+  function resetCamera() {
+    if (camX || camY || camZ || yaw || roomCamW || viewFrac !== null) geometryDirty = true;
+    camX = camY = camZ = yaw = roomCamW = 0; viewFrac = null;
+    portal.room = portal.door = null; portal.swing = 0;
+  }
   function finishTransition() {
     if (trans) setScene(trans.to);
-    trans = null; camZ = 0; panX = 0;
+    trans = null;
+    resetCamera();
   }
+
+  // The walk to a side door: a curve from the middle of the corridor that
+  // ends square to the door, then straight through it. Arc length is
+  // tabulated so the pace is even.
+  function doorPath(door) {
+    const s = door.side, zc = door.z0 + (DOOR_JAMB + DOOR_WIDTH) / 2, N = 48;
+    const lens = new Float32Array(N + 1);
+    let px = 0, pz = 0;
+    for (let k = 1; k <= N; k++) {
+      const u = k / N, x = s * u * u, z = zc * (2 * u - u * u);
+      lens[k] = lens[k - 1] + Math.hypot(x - px, z - pz);
+      px = x; pz = z;
+    }
+    const curve = lens[N];
+    return { s, zc, lens, curve, total: curve + ROOM_SET_BACK, pause: curve - .5 };
+  }
+  function pathTau(path, d) {
+    const lens = path.lens, N = lens.length - 1;
+    let k = 1;
+    while (k < N && lens[k] < d) k++;
+    return (k - 1 + (d - lens[k - 1]) / (lens[k] - lens[k - 1] || 1)) / N;
+  }
+
+  // Pose at time p (0 to ENTER_SIDE) along the walk into a side room.
+  function sideWalk(p) {
+    const path = trans.path, s = path.s, room = ROOMS[trans.room];
+    let d;
+    if (p < WALK_UP) d = path.pause * smooth(p / WALK_UP);
+    else if (p < STEP_IN) d = path.pause;
+    else d = path.pause + (path.total - path.pause) * smooth((p - STEP_IN) / (ENTER_SIDE - STEP_IN));
+
+    // Swings in on the hinge at the far jamb, then shuts once you are through.
+    const opening = Math.min(1, Math.max(0, (p - SWING_START) / (SWING_END - SWING_START)));
+    const angle = SWING_MAX * (1 - (1 - opening) * (1 - opening)) * (1 - smooth((p - SHUT_START) / (ENTER_SIDE - SHUT_START)));
+    portal.swing = angle;
+    portal.hingeU = -s * OPENING / 2;
+    portal.dirU = s * Math.cos(angle); portal.dirW = Math.sin(angle);
+
+    camY = -.022 * Math.abs(Math.sin(Math.PI * d / STRIDE));
+    viewFrac = CORRIDOR_FRAC + (room.cx - CORRIDOR_FRAC) * smooth(d / path.total);
+    if (d < path.curve) {
+      // The head turns a little ahead of the feet.
+      const u = pathTau(path, d), look = Math.min(1, u + .12 * Math.min(1, u * 5));
+      camX = s * u * u; camZ = path.zc * (2 * u - u * u);
+      yaw = Math.atan2(s * look, (1 - look) * path.zc);
+      roomCamW = 0;
+      setScene('corridor');
+    } else {
+      camX = camZ = yaw = 0;
+      roomCamW = d - path.curve - ROOM_SET_BACK;
+      setScene(trans.room);
+    }
+    poseDirty = true;
+  }
+
   function stepTransition(t) {
     fx.blank = false; fx.open = 1; fx.dim = 1;
     if (!trans) return;
@@ -368,24 +451,31 @@
     const openDoor = q => {
       setScene(trans.to);
       fx.open = 1 - (1 - q) * (1 - q);
-      fx.side = trans.side || 1;
+      fx.side = 1;
     };
     const tear = () => { if (!trans.torn) { trans.torn = true; glitchUntil = t + .18; } };
-    if (trans.kind === 'enter') {
+    if (trans.path) {
+      if (trans.kind === 'enter') {
+        if (p < ENTER_SIDE) sideWalk(p);
+        else finishTransition();
+      } else if (p < LEAVE_SIDE) {
+        // Rewinding: the walk in reverse, with the tape tearing all the way.
+        sideWalk(ENTER_SIDE * (1 - p / LEAVE_SIDE));
+        glitchUntil = t + .06;
+      } else finishTransition();
+    } else if (trans.kind === 'enter') {
       if (p < WALK) {
         setScene('corridor');
-        const e = (p / WALK) ** 2;
-        camZ = WALK_DIST * e; panX = trans.side * e;
+        camZ = WALK_DIST * (p / WALK) ** 2; poseDirty = true;
       } else if (p < WALK + DARK) {
-        camZ = 0; panX = 0; setScene(trans.to); fx.blank = true; tear();
+        resetCamera(); setScene(trans.to); fx.blank = true; tear();
       } else if (p < WALK + DARK + OPEN) openDoor((p - WALK - DARK) / OPEN);
       else finishTransition();
     } else if (trans.kind === 'leave') {
       if (p < FADE) fx.dim = 1 - p / FADE;
       else if (p < FADE + BACK) {
         setScene('corridor'); tear();
-        const e = (1 - (p - FADE) / BACK) ** 2;
-        camZ = WALK_DIST * e; panX = trans.side * e;
+        camZ = WALK_DIST * (1 - (p - FADE) / BACK) ** 2; poseDirty = true;
       } else finishTransition();
     } else if (p < FADE) fx.dim = 1 - p / FADE;
     else if (p < FADE + OPEN) { tear(); openDoor((p - FADE) / OPEN); }
@@ -407,7 +497,7 @@
     const room = ROOMS[scene];
     let sum = room.amb * master;
     room.lights.forEach((l, k) => {
-      const lx = l.x - x, ly = l.y - y, lz = l.z - z;
+      const lx = l.x - x, ly = l.y - y, lz = l.z - z - roomCamW;
       sum += roomLevel[k] * l.power / (l.bias + lx * lx + ly * ly + lz * lz);
     });
     return sum;
@@ -474,7 +564,9 @@
     m *= fx.dim;
     master = m;
     if (scene === 'corridor') for (let k = 0; k < LAMPS; k++) lamp[k] = lampLevel(k, t) * m;
-    else ROOMS[scene].levels(t, m, roomLevel);
+    // The room is lit while you are in it, or while its door is open.
+    const litRoom = scene === 'corridor' ? portal.room : ROOMS[scene];
+    if (litRoom) litRoom.levels(t, m, roomLevel);
 
     const beat = (t * .75) % 1;
     redPulse = scene !== 'corridor' && ROOMS[scene].redSteady
@@ -498,6 +590,8 @@
         const y0 = (rand() * H) | 0, len = 2 + ((rand() * H * .12) | 0), shift = ((rand() - .5) * W * .12) | 0;
         for (let y = y0; y < Math.min(H, y0 + len); y++) rowShift[y] = shift;
       }
+      // Tears stay off the notebook, so its paper stays under its writing.
+      if (book.t > 0 && book.pw) rowShift.fill(0, Math.max(0, book.y0 - 1));
     }
 
     const dark = m < .3 && !trans;
@@ -514,22 +608,27 @@
   }
 
   function buildCorridor() {
-    const inv = 1 / focal;
+    // Each column's ray is (dx, 1) turned by the camera's yaw; walls are a
+    // division per column and floor/ceiling one per row, as before.
+    const inv = 1 / focal, cosY = Math.cos(yaw), sinY = Math.sin(yaw);
     for (let x = 0; x < W; x++) {
-      const dx = (x - cx) * inv, adx = dx < 0 ? -dx : dx, z = adx > 1e-4 ? 1 / adx : 1e9;
-      colDx[x] = dx; colZ[x] = z; colFog[x] = z < FAR ? Math.exp(-z * FOG) : 0;
-      colDrip[x] = hash(Math.floor((z + camZ) * 9) + (dx > 0 ? 5.3 : -5.3)) > .9 ? 1 : 0;
+      const dx = (x - cx) * inv, dirX = dx * cosY + sinY, dirZ = cosY - dx * sinY;
+      const z = dirX > 1e-5 ? (1 - camX) / dirX : dirX < -1e-5 ? (-1 - camX) / dirX : 1e9;
+      colDx[x] = dx; colDirX[x] = dirX; colDirZ[x] = dirZ;
+      colZ[x] = z; colFog[x] = z < FAR ? Math.exp(-z * FOG) : 0;
+      colDrip[x] = hash(Math.floor((camZ + z * dirZ) * 9) + (dirX > 0 ? 5.3 : -5.3)) > .9 ? 1 : 0;
     }
     for (let y = 0; y < H; y++) {
-      const dy = (cy - y) * inv, z = dy < 0 ? FLOOR / dy : dy > 0 ? CEIL / dy : 1e9;
+      const dy = (cy - y) * inv, z = dy < 0 ? (FLOOR - camY) / dy : dy > 0 ? (CEIL - camY) / dy : 1e9;
       rowDy[y] = dy; rowZ[y] = z; rowFog[y] = z < FAR ? Math.exp(-z * FOG) : 0;
     }
     mask.fill(0);
+    const door = portal.door, through = door && portal.swing > 0;
 
     for (let y = 0, i = 0; y < H; y++) {
       const dy = rowDy[y], planeZ = rowZ[y], planeFog = rowFog[y], floorRow = dy < 0;
       for (let x = 0; x < W; x++, i++) {
-        const dx = colDx[x];
+        const dirX = colDirX[x], dirZ = colDirZ[x];
         let z = colZ[x], fog = colFog[x], surface = 0;
         if (planeZ < z) { z = planeZ; fog = planeFog; surface = floorRow ? 1 : 2; }
         depth[i] = z;
@@ -538,7 +637,17 @@
         if (z >= FAR) continue;
 
         // Distances come from the camera; patterns and lamps from the building.
-        const hx = dx * z, hy = dy * z, zw = z + camZ;
+        const hx = camX + dirX * z, hy = camY + dy * z, zw = camZ + dirZ * z;
+        // Through the open side door: carry on into the room, in its own
+        // coordinates (u across, w into the room; the doorway is at w = -ROOM_SET_BACK).
+        if (through && surface === 0 && (dirX > 0 ? 1 : -1) === door.side && hy < DOOR_TOP) {
+          const along = zw - door.z0;
+          if (along > DOOR_JAMB && along < DOOR_WIDTH) {
+            const s = door.side, zc = door.z0 + (DOOR_JAMB + DOOR_WIDTH) / 2;
+            roomPixel(i, portal.room, -s * (zw - zc), hy, -ROOM_SET_BACK, -s * dirZ, dy, s * dirX, z);
+            continue;
+          }
+        }
         let k = Math.round((zw - FIRST_LAMP) / LAMP_GAP);
         if (k < 0) k = 0; else if (k >= LAMPS) k = LAMPS - 1;
         gLamp[i] = k;
@@ -560,13 +669,17 @@
             albedo = .07;
           }
         } else {
-          const side = dx > 0 ? 1 : -1;
-          const door = Math.floor((zw - DOOR_START) / DOOR_GAP);
-          const dz = zw - DOOR_START - door * DOOR_GAP;
-          const doorSide = door & 1 ? -1 : 1;
-          if (door >= 0 && doorSide === side && dz < DOOR_WIDTH + .08 && hy < DOOR_TOP + .08) {
-            if (dz < .08 || dz > DOOR_WIDTH || hy > DOOR_TOP) albedo = .36;
-            else if (door === RED_DOOR && dz > .62) {
+          const side = dirX > 0 ? 1 : -1;
+          const index = Math.floor((zw - DOOR_START) / DOOR_GAP);
+          let dz = zw - DOOR_START - index * DOOR_GAP;
+          let isDoor = index >= 0 && (index & 1 ? -1 : 1) === side && dz < DOOR_WIDTH + DOOR_JAMB;
+          // The extra door on the left, into the monitor room.
+          const leftDz = zw - LEFT_DOOR_Z;
+          const leftDoor = !isDoor && side === -1 && leftDz >= 0 && leftDz < DOOR_WIDTH + DOOR_JAMB;
+          if (leftDoor) { isDoor = true; dz = leftDz; }
+          if (isDoor && hy < DOOR_TOP + DOOR_JAMB) {
+            if (dz < DOOR_JAMB || dz > DOOR_WIDTH || hy > DOOR_TOP) albedo = .36;
+            else if (!leftDoor && index === RED_DOOR && dz > .62) {
               // The ajar door: a red room breathing behind it.
               albedo = 0; redConst = .1; redPulseEmit = .22;
             } else {
@@ -609,102 +722,383 @@
     }
   }
 
-  // A room: nearest of the side wall (per column), floor or ceiling (per row),
-  // back wall and furniture (slab test per box). Light weights include a
-  // facing term so the furniture reads as solid. Each pixel's three light
-  // channels land in gPrev/gNear/gNext with gLamp 0, so the relight loop is
-  // shared with the corridor.
+  // One ray in a room, in the room's coordinates (u across, y up, w in).
+  // Nearest of the side walls, floor, ceiling, back wall, the furniture
+  // (slab test per box) and, while a side door is open, its swinging panel.
+  // t0 is the distance already travelled (through the corridor, for rays
+  // seen through the doorway), so fog and depth carry on from there. Light
+  // weights include a facing term so the furniture reads as solid; the three
+  // light channels use the room slot of lampPad.
+  function roomPixel(i, room, ou, oy, ow, ru, ry, rw, t0) {
+    const RW = room.width, boxes = room.boxes;
+    let t = 1e9, s = 0, nx = 0, ny = 0, nz = 0;
+    if (rw > 1e-6) { t = (room.depth - ow) / rw; s = S_BACK; nz = -1; }
+    if (ru > 1e-6 || ru < -1e-6) {
+      const tw = ((ru > 0 ? RW : -RW) - ou) / ru;
+      if (tw < t) { t = tw; s = ru > 0 ? S_RIGHT : S_LEFT; nx = ru > 0 ? -1 : 1; nz = 0; }
+    }
+    if (ry < 0) {
+      const tf = (FLOOR - oy) / ry;
+      if (tf < t) { t = tf; s = S_FLOOR; nx = 0; ny = 1; nz = 0; }
+    } else if (ry > 0) {
+      const tc = (room.ceil - oy) / ry;
+      if (tc < t) { t = tc; s = S_CEIL; nx = 0; ny = -1; nz = 0; }
+    }
+    let hit = null, axis = -1, panel = -1;
+    for (let b = 0; b < boxes.length; b++) {
+      const box = boxes[b];
+      let near = 0, far = t, ax = -1;
+      if (ru !== 0) {
+        let a = (box.x0 - ou) / ru, c = (box.x1 - ou) / ru;
+        if (a > c) { const swap = a; a = c; c = swap; }
+        if (a > near) { near = a; ax = X_FACE; }
+        if (c < far) far = c;
+      } else if (ou < box.x0 || ou > box.x1) continue;
+      if (ry !== 0) {
+        let a = (box.y0 - oy) / ry, c = (box.y1 - oy) / ry;
+        if (a > c) { const swap = a; a = c; c = swap; }
+        if (a > near) { near = a; ax = TOP_FACE; }
+        if (c < far) far = c;
+      } else if (oy < box.y0 || oy > box.y1) continue;
+      if (rw !== 0) {
+        let a = (box.z0 - ow) / rw, c = (box.z1 - ow) / rw;
+        if (a > c) { const swap = a; a = c; c = swap; }
+        if (a > near) { near = a; ax = FRONT_FACE; }
+        if (c < far) far = c;
+      } else if (ow < box.z0 || ow > box.z1) continue;
+      if (ax >= 0 && near < far) { t = near; hit = box; axis = ax; }
+    }
+    if (hit) {
+      nx = axis === X_FACE ? (ru > 0 ? -1 : 1) : 0;
+      ny = axis === TOP_FACE ? (ry < 0 ? 1 : -1) : 0;
+      nz = axis === FRONT_FACE ? (rw > 0 ? -1 : 1) : 0;
+    }
+    // The door panel: hinged at (hingeU, -ROOM_SET_BACK), pointing (dirU, dirW).
+    if (portal.room === room && portal.swing > 0) {
+      const pu = portal.dirU, pw = portal.dirW, den = ru * pw - rw * pu;
+      if (den > 1e-6 || den < -1e-6) {
+        const qu = portal.hingeU - ou, qw = -ROOM_SET_BACK - ow;
+        const tp = (qu * pw - qw * pu) / den, a = (qu * rw - qw * ru) / den;
+        if (tp > 1e-4 && tp < t && a >= 0 && a <= OPENING) {
+          const py = oy + tp * ry;
+          if (py > FLOOR && py < DOOR_TOP) {
+            t = tp; hit = null; panel = a;
+            // Whichever face is toward the viewer.
+            const toward = -pw * ru + pu * rw < 0 ? 1 : -1;
+            nx = -pw * toward; ny = 0; nz = pu * toward;
+          }
+        }
+      }
+    }
+    depth[i] = t0 + t;
+    if (t >= 1e8) {
+      gLamp[i] = 0; mask[i] = 0;
+      gAmb[i] = gPrev[i] = gNear[i] = gNext[i] = gConst[i] = gRed[i] = gRedConst[i] = gRedPulse[i] = 0;
+      return;
+    }
+
+    const hx = ou + t * ru, hy = oy + t * ry, hz = ow + t * rw, fog = Math.exp(-(t0 + t) * room.fog);
+    mat.albedo = .1; mat.emit = 0; mat.ch = 0; mat.red = 0; mat.pulse = 0; mat.mask = 0;
+    if (panel >= 0) {
+      // Same door as from the corridor: two inset panels and a knob by the free edge.
+      mat.albedo = panel > .06 && panel < .82 && ((hy > .1 && hy < .62) || (hy > -.86 && hy < -.1)) ? .14 : .11;
+      const kx = panel - .9, ky = hy + .08;
+      if (kx * kx + ky * ky < .0016) mat.albedo = .5;
+    } else if (hit) hit.paint(axis, hx, hy, hz);
+    else room.paint(s, hx, hy, hz);
+    mask[i] = mat.mask;
+    // From the corridor you see the door's corridor face, lit by the tubes.
+    if (panel >= 0 && t0 > 0) { panelCorridorLight(i, hx, hy, hz, t0 + t); return; }
+    gLamp[i] = ROOM_SLOT;
+    const af = mat.albedo * fog, lights = room.lights, red = room.red;
+    const weight = l => {
+      const lx = l.x - hx, ly = l.y - hy, lz = l.z - hz, d2 = lx * lx + ly * ly + lz * lz;
+      const facing = (nx * lx + ny * ly + nz * lz) / Math.sqrt(d2);
+      return af * l.power * (facing > 0 ? .3 + .7 * facing : .3) / (l.bias + d2);
+    };
+    gAmb[i] = af * room.amb;
+    gPrev[i] = weight(lights[0]) + (mat.ch === 0 ? mat.emit * fog : 0);
+    gNear[i] = weight(lights[1]) + (mat.ch === 1 ? mat.emit * fog : 0);
+    gNext[i] = weight(lights[2]) + (mat.ch === 2 ? mat.emit * fog : 0);
+    gConst[i] = 0;
+    gRed[i] = red ? weight(red) * .45 : 0;
+    gRedConst[i] = mat.red * fog;
+    gRedPulse[i] = mat.pulse * fog;
+  }
+
+  // The open door seen from the corridor: lit by the corridor's lamps like the
+  // closed door was, less so as it turns away from them.
+  function panelCorridorLight(i, u, y, w, dist) {
+    const door = portal.door, s = door.side, zc = door.z0 + (DOOR_JAMB + DOOR_WIDTH) / 2;
+    const x = s * (w + 1 + ROOM_SET_BACK), z = zc - s * u;
+    const af = mat.albedo * Math.exp(-dist * FOG) * (.3 + .7 * Math.max(0, Math.cos(portal.swing)));
+    let k = Math.round((z - FIRST_LAMP) / LAMP_GAP);
+    if (k < 0) k = 0; else if (k >= LAMPS) k = LAMPS - 1;
+    const spread = (y - LAMP_Y) * (y - LAMP_Y) + x * x;
+    const weight = n => {
+      if (n < 0 || n >= LAMPS) return 0;
+      const lz = z - (FIRST_LAMP + n * LAMP_GAP);
+      return af * 4.2 / (.45 + spread + lz * lz);
+    };
+    gLamp[i] = k;
+    gAmb[i] = af * .022;
+    gPrev[i] = weight(k - 1); gNear[i] = weight(k); gNext[i] = weight(k + 1);
+    gConst[i] = gRed[i] = gRedConst[i] = gRedPulse[i] = 0;
+  }
+
+  // A room seen from its own camera: at the room's origin, or on the way in
+  // from the doorway (roomCamW below 0).
   function buildRoom(room) {
-    const inv = 1 / focal, RW = room.width, RC = room.ceil, D = room.depth, fogK = room.fog;
-    const lights = room.lights, red = room.red, boxes = room.boxes;
-    for (let x = 0; x < W; x++) {
-      const dx = (x - cx) * inv, adx = dx < 0 ? -dx : dx;
-      colDx[x] = dx; colZ[x] = adx > 1e-4 ? RW / adx : 1e9;
-    }
-    for (let y = 0; y < H; y++) {
-      const dy = (cy - y) * inv;
-      rowDy[y] = dy; rowZ[y] = dy < 0 ? FLOOR / dy : dy > 0 ? RC / dy : 1e9;
-    }
+    const inv = 1 / focal;
+    for (let x = 0; x < W; x++) colDx[x] = (x - cx) * inv;
+    for (let y = 0; y < H; y++) rowDy[y] = (cy - y) * inv;
     for (let y = 0, i = 0; y < H; y++) {
       const dy = rowDy[y];
-      for (let x = 0; x < W; x++, i++) {
-        const dx = colDx[x];
-        let z = D, s = S_BACK, nx = 0, ny = 0, nz = -1;
-        if (colZ[x] < z) { z = colZ[x]; s = dx > 0 ? S_RIGHT : S_LEFT; nx = dx > 0 ? -1 : 1; nz = 0; }
-        if (rowZ[y] < z) { z = rowZ[y]; s = dy < 0 ? S_FLOOR : S_CEIL; nx = 0; ny = dy < 0 ? 1 : -1; nz = 0; }
-        let hit = null, axis = -1;
-        for (let b = 0; b < boxes.length; b++) {
-          const box = boxes[b];
-          let near = 0, far = z, ax = -1;
-          if (dx !== 0) {
-            let t0 = box.x0 / dx, t1 = box.x1 / dx;
-            if (t0 > t1) { const swap = t0; t0 = t1; t1 = swap; }
-            if (t0 > near) { near = t0; ax = X_FACE; }
-            if (t1 < far) far = t1;
-          } else if (box.x0 > 0 || box.x1 < 0) continue;
-          if (dy !== 0) {
-            let t0 = box.y0 / dy, t1 = box.y1 / dy;
-            if (t0 > t1) { const swap = t0; t0 = t1; t1 = swap; }
-            if (t0 > near) { near = t0; ax = TOP_FACE; }
-            if (t1 < far) far = t1;
-          } else if (box.y0 > 0 || box.y1 < 0) continue;
-          if (box.z0 > near) { near = box.z0; ax = FRONT_FACE; }
-          if (box.z1 < far) far = box.z1;
-          if (ax >= 0 && near < far) { z = near; hit = box; axis = ax; }
-        }
-        if (hit) {
-          nx = axis === X_FACE ? (dx > 0 ? -1 : 1) : 0;
-          ny = axis === TOP_FACE ? (dy < 0 ? 1 : -1) : 0;
-          nz = axis === FRONT_FACE ? -1 : 0;
-        }
+      for (let x = 0; x < W; x++, i++) roomPixel(i, room, 0, camY, roomCamW, colDx[x], dy, 1, 0);
+    }
+  }
 
-        const hx = dx * z, hy = dy * z, fog = Math.exp(-z * fogK);
-        mat.albedo = .1; mat.emit = 0; mat.ch = 0; mat.red = 0; mat.pulse = 0; mat.mask = 0;
-        if (hit) hit.paint(axis, hx, hy, z); else room.paint(s, hx, hy, z);
-        depth[i] = z;
-        mask[i] = mat.mask;
-        gLamp[i] = 0;
-        const af = mat.albedo * fog;
-        const weight = l => {
-          const lx = l.x - hx, ly = l.y - hy, lz = l.z - z, d2 = lx * lx + ly * ly + lz * lz;
-          const facing = (nx * lx + ny * ly + nz * lz) / Math.sqrt(d2);
-          return af * l.power * (facing > 0 ? .3 + .7 * facing : .3) / (l.bias + d2);
-        };
-        gAmb[i] = af * room.amb;
-        gPrev[i] = weight(lights[0]) + (mat.ch === 0 ? mat.emit * fog : 0);
-        gNear[i] = weight(lights[1]) + (mat.ch === 1 ? mat.emit * fog : 0);
-        gNext[i] = weight(lights[2]) + (mat.ch === 2 ? mat.emit * fog : 0);
-        gConst[i] = 0;
-        gRed[i] = red ? weight(red) * .45 : 0;
-        gRedConst[i] = mat.red * fog;
-        gRedPulse[i] = mat.pulse * fog;
+  // ---------- The CV notebook ----------
+  // Choosing the CV, the character looks down at a notebook held in both
+  // hands: the view tilts to the floor, the book comes up closed and its
+  // cover swings open. It is drawn into the frame like the rest of the scene,
+  // dithered and lit by the corridor, under the page text that the menu lays
+  // over #cv-book. Pages turn with a leaf swinging over the spine.
+  const bookEl = document.getElementById('cv-book');
+  const singlePage = matchMedia('(max-aspect-ratio: 4/5)');
+  // Timeline, in seconds: open and close; the phases below are fractions of it.
+  const BOOK_OPEN = 1.3, BOOK_CLOSE = .8, BOOK_FLIP = .45;
+  // Brightest paper is drawn flat, without grain, so the text over it stays clean.
+  const FLAT = 2;
+  const book = {
+    t: 0, target: 0, last: 0, flip: null,
+    x0: 0, x1: 0, y0: 0, y1: 0, sx: 0, pw: 0, ph: 0, single: false,
+    coverLum: null, coverRed: null
+  };
+  const bookLook = () => smooth(book.t / .35);
+
+  // 3 x 5 letters for the cover label.
+  const GLYPHS = {
+    A: '010101111101101', C: '111100100100111', E: '111100110100111', F: '111100110100100',
+    H: '101101111101101', I: '111010010010111', K: '101101110101101', L: '100100100100111',
+    S: '111100111001111', V: '101101101101010', '.': '000000000000010', ' ': '000000000000000'
+  };
+  function bakeCover() {
+    const pw = book.pw, ph = book.ph, n = pw * ph;
+    const L = book.coverLum = new Float32Array(n), R = book.coverRed = new Float32Array(n);
+    for (let y = 0; y < ph; y++) {
+      for (let x = 0; x < pw; x++) {
+        // Scuffed oxblood board, lighter along its edges.
+        const edge = x === 0 || y === 0 || x === pw - 1 || y === ph - 1;
+        L[y * pw + x] = edge ? .3 : .15 + .05 * noise(x * .35 + 3, y * .35 + 9);
+        R[y * pw + x] = 1;
+      }
+    }
+    const text = (line, top) => {
+      const width = line.length * 4 - 1, left = Math.round((pw - width) / 2);
+      [...line].forEach((ch, k) => {
+        const g = GLYPHS[ch] || GLYPHS[' '];
+        for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 3; gx++) {
+          if (g[gy * 3 + gx] === '1') { const i = (top + gy) * pw + left + k * 4 + gx; L[i] = .1; R[i] = 0; }
+        }
+      });
+    };
+    // A pale label, written on in block capitals.
+    const lw = Math.min(pw - 6, 44), lh = 17, lx = Math.round((pw - lw) / 2), ly = Math.round(ph * .2);
+    if (lw < 40 || ly + lh >= ph) return;
+    for (let y = ly; y < ly + lh; y++) for (let x = lx; x < lx + lw; x++) {
+      L[y * pw + x] = y === ly || y === ly + lh - 1 || x === lx || x === lx + lw - 1 ? .55 : .85; R[y * pw + x] = 0;
+    }
+    text('CASE FILE', ly + 2);
+    text('E. SHAKEEL', ly + 10);
+  }
+
+  function measureBook() {
+    if (!bookEl) return false;
+    const r = bookEl.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const kx = W / innerWidth, ky = H / innerHeight;
+    book.x0 = Math.floor(r.left * kx); book.x1 = Math.ceil(r.right * kx);
+    book.y0 = Math.floor(r.top * ky); book.y1 = Math.ceil(r.bottom * ky);
+    book.single = singlePage.matches;
+    book.sx = book.single ? book.x0 : Math.round((book.x0 + book.x1) / 2);
+    book.pw = book.x1 - book.sx; book.ph = book.y1 - book.y0;
+    bakeCover();
+    return true;
+  }
+
+  // The menu shows the writing when the pages lie flat, and swaps it when a
+  // leaf has turned: 'cover' as the cover starts to open, then 'open', 'turned'.
+  const bookEvent = state => dispatchEvent(new CustomEvent('arcade:book', { detail: { state } }));
+  function stepBook(t) {
+    const dt = Math.min(.1, Math.max(0, t - book.last)), was = book.t;
+    book.last = t;
+    if (book.t < book.target) book.t = Math.min(book.target, book.t + dt / BOOK_OPEN);
+    else if (book.t > book.target) book.t = Math.max(book.target, book.t - dt / BOOK_CLOSE);
+    if (book.target === 1) {
+      if (was < .6 && book.t >= .6) bookEvent('cover');
+      if (was < 1 && book.t === 1) bookEvent('open');
+    }
+    if (book.flip && (book.t < 1 || t - book.flip.start >= BOOK_FLIP)) {
+      const done = book.t === 1;
+      book.flip = null;
+      if (done) bookEvent('turned');
+    }
+  }
+
+  function drawBook(t) {
+    const u = book.t;
+    if (u <= 0 || !book.pw) return;
+    const rise = smooth((u - .2) / .38);
+    if (rise <= 0) return;
+    const open = smooth((u - .6) / .32);
+    const { x0, x1, y0, y1, sx, pw, single } = book;
+    const off = Math.round((1 - rise) * (H - y0 + 4));
+    // Paper under the lights; when they fail it is still just about readable.
+    const lit = master > .85 ? FLAT : .55 + .35 * master;
+    const put = (x, y, l, r) => {
+      y += off;
+      if (x < 0 || x >= W || y < 0 || y >= H) return;
+      const i = y * W + x; lum[i] = l; redness[i] = r;
+    };
+    const board = (xa, xb) => {
+      for (let y = y0 - 1; y <= y1 + 1; y++) for (let x = xa; x < xb; x++) put(x, y, .13, 1);
+    };
+    // A page from xa to xb, its spine on the left or the right; `shade` dims
+    // it as it turns edge-on. Squeezed pages keep their margin line in proportion.
+    const page = (xa, xb, spineLeft, shade = 1) => {
+      if (xb <= xa) return;
+      const width = xb - xa, base = shade < 1 ? Math.min(lit, 1.15) * shade : lit;
+      const margin = xa + Math.round((spineLeft ? 8 : 5) * width / pw);
+      for (let y = y0; y < y1; y++) {
+        const rim = y === y0 || y === y1 - 1;
+        for (let x = xa; x < xb; x++) {
+          const fromSpine = spineLeft ? x - xa : xb - 1 - x;
+          let l = base;
+          if (fromSpine < 5) l = Math.min(l, (.5 + fromSpine * .11) * (shade < 1 ? shade : 1));
+          if (rim || x === (spineLeft ? xb - 1 : xa)) l = Math.min(l, .8 * shade);
+          if (x === margin && width > 12) put(x, y, Math.min(l, .6), 1);
+          else put(x, y, l, 0);
+        }
+      }
+      // Its stacked edge along the bottom.
+      for (let x = xa; x < xb; x++) put(x, y1, .62 * shade, 0);
+    };
+    const cover = (xa, xb, spineLeft, shade) => {
+      const width = xb - xa;
+      if (width <= 0) return;
+      for (let y = y0; y < y1; y++) {
+        const row = (y - y0) * pw;
+        for (let x = xa; x < xb; x++) {
+          // Squeezed towards the spine as it turns.
+          const f = spineLeft ? (x - xa) / width : 1 - (xb - 1 - x) / width;
+          const k = row + Math.min(pw - 1, (f * pw) | 0);
+          put(x, y, book.coverLum[k] * shade, book.coverRed[k]);
+        }
+      }
+    };
+    const rings = x => {
+      for (let y = y0 + 3; y < y1 - 2; y += 5) {
+        put(x - 3, y, .03, 0); put(x + 2, y, .03, 0);
+        put(x - 2, y, .35, 0); put(x - 1, y, .8, 0); put(x, y, .8, 0); put(x + 1, y, .35, 0);
+        put(x - 2, y + 1, .2, 0); put(x - 1, y + 1, .45, 0); put(x, y + 1, .45, 0); put(x + 1, y + 1, .2, 0);
+      }
+    };
+
+    const theta = open * Math.PI, c = Math.cos(theta);
+    if (single) {
+      board(x0 - 1, x1 + 1);
+      page(x0, x1, true);
+      if (c > 0) cover(x0, x0 + Math.round(pw * c), true, .45 + .55 * c);
+      rings(x0);
+    } else {
+      board(sx - 1, x1 + 1);
+      page(sx, x1, true);
+      if (c > 0) cover(sx, sx + Math.round(pw * c), true, .45 + .55 * c);
+      else {
+        // The inside of the cover, with the first page glued to it.
+        const w = Math.round(pw * -c);
+        board(sx - w - 1, sx);
+        page(sx - w, sx, false, w === pw ? 1 : .5 + .5 * -c);
+      }
+      if (open > .02) rings(sx);
+    }
+
+    // Turning a page: a leaf swings over the spine.
+    if (book.flip) {
+      const p = smooth((t - book.flip.start) / BOOK_FLIP), a = p * Math.PI, ca = Math.cos(a);
+      const forward = book.flip.dir > 0, w = Math.round(pw * Math.abs(ca)), shade = .45 + .5 * Math.abs(ca);
+      // Which side of the spine the leaf is over right now.
+      const right = forward ? ca > 0 : ca < 0;
+      if (single) {
+        if (right) {
+          page(x0, x0 + w, true, shade);
+          for (let y = y0; y < y1; y++) put(x0 + w, y, .6, 0);
+        }
+      } else if (right) {
+        page(sx, sx + w, true, shade);
+        for (let y = y0; y < y1; y++) put(sx + w, y, .6, 0);
+      } else {
+        page(sx - w, sx, false, shade);
+        for (let y = y0; y < y1; y++) put(sx - w - 1, y, .6, 0);
+      }
+      if (!single) rings(sx); else rings(x0);
+    }
+
+    // Someone else's thumbprint, in the corner.
+    if (open === 1 && pw > 40) {
+      const bx = x1 - 10, by = y0 + 2;
+      [[2, 0], [3, 0], [1, 1], [4, 1], [0, 2], [2, 2], [5, 2], [1, 3], [3, 3], [4, 3], [2, 4], [6, 4]].forEach(([dx, dy]) => put(bx + dx, by + dy, .5, 1));
+    }
+
+    // Both hands, thumbs over the bottom corners. The left one slides out
+    // to the corner as the cover opens.
+    const bw = single ? pw : x1 - x0;
+    const rx = Math.max(3, Math.round(bw * .028)), ry = Math.round(rx * 1.8);
+    const leftX = single ? x0 + rx * 2 : Math.round(sx + rx * 2 + (x0 + rx * 2 - sx - rx * 2) * open);
+    for (const tx of [leftX, x1 - rx * 2]) {
+      const ty = y1 + Math.round(ry * .35);
+      const hx = tx + (tx < sx + pw / 2 ? -rx : rx), hy = ty + ry * 2.4, hrx = rx * 3.2, hry = ry * 2.3;
+      const inHand = (x, y) => ((x - tx) / rx) ** 2 + ((y - ty) / ry) ** 2 <= 1 || ((x - hx) / hrx) ** 2 + ((y - hy) / hry) ** 2 <= 1;
+      // Pale under the tubes, darker down the wrist, lit along the top edge,
+      // and a little shadow on the paper beside the thumb.
+      const lightSide = tx < sx + pw / 2 ? 1 : -1;
+      for (let y = ty - ry - 1; y < H - off; y++) {
+        for (let x = Math.floor(hx - hrx) - 1; x <= Math.ceil(hx + hrx) + 1; x++) {
+          if (!inHand(x, y)) {
+            if (y < y1 && inHand(x - lightSide, y)) put(x, y, .45, 0);
+            continue;
+          }
+          const edge = !inHand(x, y - 1) || !inHand(x + lightSide, y);
+          const fall = Math.max(0, Math.min(1, (y - ty) / (ry * 3)));
+          put(x, y, (edge ? .42 : .24) * (1 - .75 * fall) * (.55 + .45 * Math.max(master, .3)), 0);
+        }
       }
     }
   }
 
   function renderFrame(t) {
     stepTransition(t);
+    stepBook(t);
     const glitching = updateState(t);
     const room = scene === 'corridor' ? null : ROOMS[scene];
     const portrait = W < H * .85;
-    const frac = portrait ? .5 : room ? room.cx : .64;
+    // Reading, the head bows until the floor fills the view.
+    const down = bookLook();
+    const frac = (portrait ? .5 : viewFrac !== null ? viewFrac : room ? room.cx : CORRIDOR_FRAC) * (1 - down) + .5 * down;
     // Rooms rebuild more slowly than the corridor, so they sway half as much.
-    const sway = room ? .5 : 1;
-    const nextCx = Math.round(W * frac + parallaxX * W * .04 * sway - panX * W * .22);
-    const nextCy = Math.round(H * (portrait ? .34 : .44) + parallaxY * H * .03 * sway);
-    if (geometryDirty || nextCx !== cx || nextCy !== cy || (trans && scene === 'corridor')) {
-      cx = nextCx; cy = nextCy; geometryDirty = false;
+    const sway = (room ? .5 : 1) * (1 - down);
+    const nextCx = Math.round(W * frac + parallaxX * W * .04 * sway);
+    const nextCy = Math.round(H * (portrait ? .34 : .44) + parallaxY * H * .03 * sway - down * H * .85);
+    if (geometryDirty || poseDirty || nextCx !== cx || nextCy !== cy) {
+      cx = nextCx; cy = nextCy; geometryDirty = poseDirty = false;
       buildGeometry();
     }
 
     // Relight from the G-buffer.
-    if (room) {
-      lampPad.fill(0);
-      lampPad[0] = roomLevel[0]; lampPad[1] = roomLevel[1]; lampPad[2] = roomLevel[2];
-    } else {
-      lampPad[0] = 0; lampPad[LAMPS + 1] = 0;
-      for (let k = 0; k < LAMPS; k++) lampPad[k + 1] = lamp[k];
-    }
+    lampPad[0] = 0; lampPad[LAMPS + 1] = 0;
+    for (let k = 0; k < LAMPS; k++) lampPad[k + 1] = lamp[k];
+    lampPad[ROOM_SLOT] = roomLevel[0]; lampPad[ROOM_SLOT + 1] = roomLevel[1]; lampPad[ROOM_SLOT + 2] = roomLevel[2];
     {
       const L_ = lum, Rd = redness, lk = gLamp, amb = gAmb, prev = gPrev, near = gNear, next = gNext, cst = gConst;
       const red = gRed, redC = gRedConst, redP = gRedPulse, lp = lampPad, m = master, pulse = redPulse;
@@ -720,16 +1114,21 @@
     // The figure: down the corridor under a lamp, or somewhere in the room.
     let figZ = 0, figX = 0, behindGlass = false;
     if (!room) {
-      if (figureStop >= 0) { figZ = FIGURE_STOPS[figureStop] - camZ; figX = .08 + Math.sin(t * .37) * .025; }
+      if (figureStop >= 0) {
+        // Into camera space: the walk moves and turns the camera.
+        const rx = .08 + Math.sin(t * .37) * .025 - camX, rz = FIGURE_STOPS[figureStop] - camZ;
+        const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+        figZ = rx * sinY + rz * cosY; figX = rx * cosY - rz * sinY;
+      }
     } else if (roomFigure && room.figure) {
-      figZ = room.figure.z; figX = room.figure.x + Math.sin(t * .37) * .012; behindGlass = !!room.figure.window;
+      figZ = room.figure.z - roomCamW; figX = room.figure.x + Math.sin(t * .37) * .012; behindGlass = !!room.figure.window;
     }
     if (figZ > .5) {
       const s = focal / figZ;
       const x0 = Math.max(0, Math.floor(cx + (figX - .3) * s)), x1 = Math.min(W - 1, Math.ceil(cx + (figX + .3) * s));
-      const y0 = Math.max(0, Math.floor(cy - .85 * s)), y1 = Math.min(H - 1, Math.ceil(cy + 1.02 * s));
+      const y0 = Math.max(0, Math.floor(cy - (.85 - camY) * s)), y1 = Math.min(H - 1, Math.ceil(cy + (1.02 + camY) * s));
       for (let y = y0; y <= y1; y++) {
-        const wy = rowDy[y] * figZ;
+        const wy = camY + rowDy[y] * figZ;
         for (let x = x0; x <= x1; x++) {
           const i = y * W + x;
           if ((behindGlass ? mask[i] : depth[i] > figZ) && inFigure(colDx[x] * figZ - figX, wy)) {
@@ -752,10 +1151,10 @@
 
     // A bare bulb hanging on its cord.
     if (room && room.bulb !== undefined) {
-      const l = room.lights[room.bulb], s = focal / l.z;
-      const bx = Math.round(cx + l.x * s), by = Math.round(cy - l.y * s), top = Math.max(0, Math.round(cy - room.ceil * s));
+      const l = room.lights[room.bulb], lz = l.z - roomCamW, s = focal / lz;
+      const bx = Math.round(cx + l.x * s), by = Math.round(cy - (l.y - camY) * s), top = Math.max(0, Math.round(cy - (room.ceil - camY) * s));
       if (bx >= 0 && bx < W) {
-        for (let y = top; y < by && y < H; y++) if (depth[y * W + bx] > l.z) lum[y * W + bx] = .012;
+        for (let y = top; y < by && y < H; y++) if (depth[y * W + bx] > lz) lum[y * W + bx] = .012;
         const level = .15 + roomLevel[room.bulb] * 1.2;
         for (let y = by; y <= by + 1; y++) {
           if (y < 0 || y >= H) continue;
@@ -768,7 +1167,7 @@
     // Eyes stay lit when the lights don't.
     if (figZ > .5 && figZ <= 14 && (!behindGlass || master < .3)) {
       const s = focal / figZ, hx = figX + .06;
-      const sy = Math.round(cy - .64 * s);
+      const sy = Math.round(cy - (.64 - camY) * s);
       const left = Math.round(cx + (hx - .04) * s);
       const right = Math.max(left + 2, Math.round(cx + (hx + .04) * s));
       const glowLevel = master < .3 ? .95 : .5;
@@ -776,6 +1175,8 @@
         if (ex >= 0 && ex < W && sy >= 0 && sy < H) { lum[sy * W + ex] = glowLevel; redness[sy * W + ex] = 1; }
       }
     }
+
+    drawBook(t);
 
     // Doorway: black between rooms, then the room opens up from one edge
     // with a sliver of light along the door.
@@ -806,6 +1207,7 @@
         if (sx < 0) sx += W; else if (sx >= W) sx -= W;
         const j = row + sx;
         const raw = L_[j];
+        if (raw >= FLAT) { out[row + x] = GREEN32[LEVELS]; continue; }
         r ^= r << 13; r ^= r >>> 17; r ^= r << 5;
         const l = (raw >= 1 ? 1 : GAMMA[(raw * 1024) | 0]) + ((r >>> 0) * 2.3283064365386963e-10 - .5) * g + lift;
         const th = BAYER[by | (x & 3)];
@@ -831,10 +1233,11 @@
     mask = new Uint8Array(n); gLamp = new Uint8Array(n);
     [gAmb, gPrev, gNear, gNext, gConst, gRed, gRedConst, gRedPulse] = Array.from({ length: 8 }, () => new Float32Array(n));
     rowShift = new Int16Array(H);
-    colDx = new Float32Array(W); colZ = new Float32Array(W); colFog = new Float32Array(W); colDrip = new Uint8Array(W);
+    colDx = new Float32Array(W); colDirX = new Float32Array(W); colDirZ = new Float32Array(W); colZ = new Float32Array(W); colFog = new Float32Array(W); colDrip = new Uint8Array(W);
     rowDy = new Float32Array(H); rowZ = new Float32Array(H); rowFog = new Float32Array(H);
     focal = Math.min(W * 1.4, H * .9);
     geometryDirty = true;
+    if (book.target) measureBook();
     if (!running) renderFrame(clockT);
   }
 
@@ -880,7 +1283,21 @@
   addEventListener('arcade:view', event => {
     const view = event.detail.view;
     if (view === currentView) return;
+    const reading = view === 'cv', wasReading = currentView === 'cv';
     currentView = view;
+    if (reading || wasReading) {
+      // Looking down at the notebook, or back up from it, in the same corridor.
+      book.target = reading ? 1 : 0;
+      book.flip = null;
+      if (reading) measureBook();
+      if (!running) {
+        book.t = book.target; book.last = clockT;
+        renderFrame(clockT);
+        if (reading) { bookEvent('cover'); bookEvent('open'); }
+      }
+      if (view === 'menu' && !motionQuery.matches) advanceFigure();
+      if ((ROOM_OF[view] || 'corridor') === scene && !trans) return;
+    }
     if (view === 'menu' && !motionQuery.matches) advanceFigure();
     const target = ROOM_OF[view] || 'corridor';
     if (target === (trans ? trans.to : scene)) {
@@ -891,8 +1308,13 @@
     finishTransition();
     if (!running) { setScene(target); renderFrame(clockT); return; }
     const kind = scene === 'corridor' ? 'enter' : target === 'corridor' ? 'leave' : 'swap';
-    const room = kind === 'leave' ? scene : target;
-    trans = { kind, to: target, start: clockT, at: performance.now(), side: DOOR_SIDE[room] || 0, torn: false };
+    const room = kind === 'leave' ? scene : target, door = kind !== 'swap' && ROOM_DOORS[room];
+    trans = { kind, to: target, room, start: clockT, at: performance.now(), torn: false, path: door ? doorPath(door) : null };
+    if (door) { portal.room = ROOMS[room]; portal.door = door; }
+  });
+  addEventListener('arcade:book-turn', event => {
+    if (running && book.t === 1) book.flip = { start: clockT, dir: event.detail.dir };
+    else bookEvent('turned');
   });
   addEventListener('arcade:select-change', () => { flickerUntil = Math.max(flickerUntil, clockT + .16); });
   // Impatient visitors skip the walk. The press that started it does not count.
@@ -935,6 +1357,17 @@
     setFigure: index => { figureStop = index; renderFrame(clockT); },
     renderAt: time => { clockT = time; renderFrame(time); },
     showRoom: (name, figure = false) => { finishTransition(); setScene(name); roomFigure = figure; renderFrame(clockT); },
+    // One frame of the walk into (or rewinding out of) a room, `seconds` in.
+    walkFrame: (room, seconds, kind = 'enter') => {
+      finishTransition();
+      glitchUntil = 0;
+      const door = ROOM_DOORS[room];
+      setScene(kind === 'enter' ? 'corridor' : room);
+      trans = { kind, to: kind === 'enter' ? room : 'corridor', room, start: clockT - seconds, at: performance.now(), torn: true, path: door ? doorPath(door) : null };
+      if (door) { portal.room = ROOMS[room]; portal.door = door; }
+      renderFrame(clockT);
+      return { scene, camX, camZ, yaw: yaw * 180 / Math.PI, roomCamW, swing: portal.swing * 180 / Math.PI };
+    },
     get state() { return { scene, transition: trans && trans.kind, roomFigure }; }
   };
 

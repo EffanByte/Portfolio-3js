@@ -34,6 +34,9 @@ body {
   color: var(--bone);
   font-family: var(--pixel);
 }
+/* Pixelify's fi and fl ligatures draw as one wrong letter ("conAdential").
+   Important, because each `font` shorthand would otherwise turn them back on. */
+*, *::before, *::after { font-variant-ligatures: none !important; }
 button { font: inherit; color: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 .icon {
@@ -58,10 +61,16 @@ body:is([data-view="detail"], [data-view="contact"]) .horror-canvas { filter: br
 .crt {
   /* Between the corridor and the interface: the CRT treats the footage, not the text. */
   position: fixed; inset: 0; z-index: 1; pointer-events: none;
-  background:
-    repeating-linear-gradient(0deg, rgba(0, 0, 0, .22) 0 1px, transparent 1px 3px),
-    radial-gradient(ellipse 75% 70% at 50% 50%, transparent 55%, rgba(0, 0, 0, .72) 100%);
+  background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 55%, rgba(0, 0, 0, .72) 100%);
 }
+.crt::before {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .22) 0 1px, transparent 1px 3px);
+  transition: opacity 400ms steps(4, end);
+}
+/* Reading the CV, the lines would run through the writing on the paper
+   (at the cabinet's scale they are 2 px apart): they fade as the book comes up. */
+body[data-view="cv"] .crt::before, body[data-view="cv"] .crt::after { opacity: 0; }
 .crt::after {
   content: ""; position: absolute; left: 0; right: 0; top: -20%; height: 18%;
   background: linear-gradient(transparent, rgba(190, 205, 175, .045), transparent);
@@ -449,6 +458,83 @@ button.contact-link { padding: 0; border: 0; background: none; font: inherit; cu
 }
 .contact-link.is-copied .contact-icon { animation: icon-glitch 420ms steps(1, end); }
 
+/* ---------- CV: the writing over the notebook the corridor draws ---------- */
+body[data-view="cv"] .status-bar { display: none; }
+body[data-view="cv"] .screen { width: 100%; padding: 0; }
+body[data-view="cv"] main { position: absolute; inset: 0; padding: 0; }
+#cv-view {
+  /* Ink in the corridor's own colours, on its brightest paper (#b3b59a). */
+  --ink: #0a0f0d; --ink-soft: #1e2923; --ink-red: #621316;
+  position: relative; height: 100%;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px;
+  padding: 14px 16px 12px;
+}
+.cv-toolbar .view-location { padding: 6px 9px; background: rgba(3, 5, 4, .82); }
+.cv-stage { container-type: size; display: grid; place-items: center; min-height: 0; }
+.cv-book { position: relative; width: min(100cqw, 140cqh, 780px); aspect-ratio: 1.4; }
+.cv-book:focus { outline: none; }
+.cv-page {
+  position: absolute; top: 0; bottom: 0; width: 50%;
+  padding: 18px 20px 24px 24px;
+  color: var(--ink); font: 400 13px/1.3 var(--pixel);
+  visibility: hidden; opacity: 0;
+}
+.cv-page-left { left: 0; padding-right: 22px; }
+.cv-page-right { left: 50%; padding-left: 32px; padding-right: 14px; }
+.cv-measure { visibility: hidden !important; opacity: 0 !important; pointer-events: none; }
+.cv-flow { height: 100%; overflow: hidden; }
+.cv-flow.is-scrolling { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ink-soft) transparent; }
+#cv-view.is-open .cv-page:not(.cv-measure) { visibility: visible; opacity: 1; animation: ink-in 300ms steps(4, end); }
+#cv-view.is-open.is-turning .cv-page:not(.cv-measure) { opacity: 0; animation: none; transition: opacity 60ms steps(2, end); }
+.cv-folio { position: absolute; left: 0; right: 0; bottom: 8px; margin: 0; color: var(--ink-soft); font-size: 11px; text-align: center; letter-spacing: .1em; }
+.cv-page p, .cv-page h3, .cv-page dl { margin: 0; }
+.cv-head { position: relative; margin-bottom: 4px; }
+.cv-stamp {
+  position: absolute; top: 0; right: 0; padding: 2px 5px;
+  border: 2px solid var(--ink-red); color: var(--ink-red);
+  font-size: 10px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; transform: rotate(5deg);
+}
+.cv-page .cv-name { margin: 14px 0 3px; font-size: 22px; font-weight: 700; line-height: 1; letter-spacing: -.01em; }
+.cv-page .cv-title { margin-bottom: 6px; color: var(--ink-soft); }
+.cv-page .cv-contact { display: flex; flex-wrap: wrap; gap: 1px 10px; font-size: 12px; }
+.cv-heading {
+  display: flex; align-items: center; gap: 6px; padding: 10px 0 4px;
+  color: var(--ink-red); font-size: 12px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase;
+}
+.cv-heading::after { content: ""; flex: 1; height: 2px; background: var(--ink-red); opacity: .5; }
+.cv-flow > .cv-heading:first-child { padding-top: 0; }
+.cv-entry { padding-top: 5px; }
+.cv-page .cv-entry-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-weight: 700; }
+.cv-dates { flex-shrink: 0; color: var(--ink-soft); font-size: 11px; font-weight: 400; }
+.cv-page .cv-place { color: var(--ink-red); font-size: 12px; }
+.cv-points { margin: 0; padding: 2px 0 0 12px; list-style: none; }
+.cv-points li { position: relative; }
+.cv-points li::before { content: ""; position: absolute; left: -9px; top: .5em; width: 4px; height: 4px; background: var(--ink-red); }
+.cv-page .cv-text { padding-top: 2px; }
+.cv-page .cv-links { display: flex; flex-wrap: wrap; gap: 0 10px; padding-top: 2px; font-size: 12px; }
+.cv-link { color: var(--ink-red); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.cv-link:hover { color: var(--ink); background: rgba(98, 19, 22, .18); }
+.cv-link:focus-visible { outline: 2px solid var(--ink-red); outline-offset: 1px; }
+.cv-skills { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; }
+.cv-skills dt { font-weight: 700; }
+.cv-skills dd { margin: 0; }
+.cv-page .cv-end { padding-top: 12px; color: var(--ink-red); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; transform: rotate(-2deg); }
+.cv-bar {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  opacity: 0; transition: opacity 200ms steps(3, end);
+}
+#cv-view.is-open .cv-bar { opacity: 1; }
+.cv-bar .step-controls { padding: 3px; background: rgba(3, 5, 4, .82); }
+.cv-bar .step-button:disabled { opacity: .3; cursor: default; }
+.cv-bar .step-button:disabled:hover { background: rgba(4, 6, 5, .8); color: var(--bone); }
+.cv-pdf { margin-top: 0; }
+@keyframes ink-in { 0% { opacity: 0; } 25% { opacity: .7; } 50% { opacity: .3; } 75%, 100% { opacity: 1; } }
+@media (max-aspect-ratio: 4/5) {
+  .cv-book { width: min(100cqw, 70cqh, 420px); aspect-ratio: .7; }
+  .cv-page-left { width: 100%; padding-left: 32px; padding-right: 18px; }
+  .cv-page-right { display: none; }
+}
+
 /* ---------- Motion ---------- */
 @keyframes roll { to { transform: translateY(700%); } }
 @keyframes rec-blink { 0% { opacity: 1; } 50% { opacity: 0; } }
@@ -549,7 +635,8 @@ button.contact-link { padding: 0; border: 0; background: none; font: inherit; cu
 @media (prefers-reduced-motion: reduce) {
   .crt::after, .rec-dot, .title-main, .title-main::before, .title-main::after,
   .terminal-key, .terminal-key::after, .project-panel, .contact-link .contact-icon,
-  .experience-sidebar, .experience-detail, .experience-detail > *, .project-oval { animation: none !important; }
+  .experience-sidebar, .experience-detail, .experience-detail > *, .project-oval, .cv-page { animation: none !important; }
+  .cv-bar, .cv-page, .crt::before { transition: none !important; }
   .terminal-key, .contact-link, .whisper, .horror-canvas, .project-preview, .project-more { transition: none; }
   .contact-link:hover, .contact-link:focus-visible { transform: none; }
 }

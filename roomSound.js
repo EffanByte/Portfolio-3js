@@ -4,6 +4,9 @@
 //   records    ventilation rumble
 //   reception  fluorescent hum and a wall clock ticking
 const FADE = 0.45;
+// Footfalls (seconds) on the walk to each side door, matching the head bob
+// in public/arcade-horror.js (stride 1.3 along the path).
+const SIDE_STEPS = { monitors: [0.23, 0.44, 0.62, 0.86], records: [0.28, 0.54, 0.85] };
 
 export class RoomSound {
   constructor(context, destination) {
@@ -26,10 +29,23 @@ export class RoomSound {
   }
 
   // Walking in: two quick steps, the latch, the hinge. Walking out: the
-  // hinge, the door shutting behind you, two steps.
-  walk(direction) {
+  // hinge, the door shutting behind you, two steps. The side rooms (monitors,
+  // records) have a longer walk through a door, timed to the screen's
+  // background: footfalls on its head bob, the door opening while you wait
+  // and shutting behind you; leaving them rewinds the tape.
+  walk(direction, room) {
     const t = this.context.currentTime + 0.01;
-    if (direction === 'enter') {
+    const steps = SIDE_STEPS[room];
+    if (steps && direction === 'enter') {
+      steps.forEach((when, i) => this.step(t + when, i === 0 ? 0.8 : 1));
+      this.latch(t + 0.58);
+      this.creak(t + 0.6, 0.6, 1);
+      this.step(t + 1.38, 0.9);
+      this.thud(t + 1.78, 0.55);
+    } else if (steps) {
+      this.rewind(t, 1);
+      this.thud(t + 0.67, 0.45);
+    } else if (direction === 'enter') {
       this.step(t, 0.9);
       this.step(t + 0.15, 1);
       this.latch(t + 0.27);
@@ -92,14 +108,43 @@ export class RoomSound {
     hinge.stop(t + duration + 0.02);
   }
 
+  // A tape spooling back: a whirring band sweeping up over a motor whine,
+  // stopping with a click.
+  rewind(t, duration) {
+    const spool = this.noiseSource(t, duration);
+    const band = new BiquadFilterNode(this.context, { type: 'bandpass', frequency: 500, Q: 4 });
+    band.frequency.setValueAtTime(500, t);
+    band.frequency.exponentialRampToValueAtTime(2400, t + duration * 0.85);
+    const spoolGain = new GainNode(this.context, { gain: 0 });
+    spoolGain.gain.setValueAtTime(0, t);
+    spoolGain.gain.linearRampToValueAtTime(0.22, t + 0.08);
+    spoolGain.gain.setValueAtTime(0.22, t + duration - 0.12);
+    spoolGain.gain.linearRampToValueAtTime(0, t + duration);
+    spool.connect(band).connect(spoolGain).connect(this.output);
+
+    const motor = new OscillatorNode(this.context, { type: 'sawtooth', frequency: 70 });
+    motor.frequency.setValueAtTime(70, t);
+    motor.frequency.exponentialRampToValueAtTime(160, t + duration * 0.85);
+    const motorFilter = new BiquadFilterNode(this.context, { type: 'lowpass', frequency: 500 });
+    const motorGain = new GainNode(this.context, { gain: 0 });
+    motorGain.gain.setValueAtTime(0, t);
+    motorGain.gain.linearRampToValueAtTime(0.06, t + 0.1);
+    motorGain.gain.setValueAtTime(0.06, t + duration - 0.12);
+    motorGain.gain.linearRampToValueAtTime(0, t + duration);
+    motor.connect(motorFilter).connect(motorGain).connect(this.output);
+    motor.start(t);
+    motor.stop(t + duration + 0.02);
+    this.latch(t + duration - 0.02);
+  }
+
   // The door closing: a soft, heavy thump.
-  thud(t) {
+  thud(t, level = 1) {
     const body = new OscillatorNode(this.context, { type: 'sine', frequency: 70 });
     body.frequency.setValueAtTime(70, t);
     body.frequency.exponentialRampToValueAtTime(38, t + 0.16);
     const gain = new GainNode(this.context, { gain: 0 });
     gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(0.6, t + 0.006);
+    gain.gain.linearRampToValueAtTime(0.6 * level, t + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
     body.connect(gain).connect(this.output);
     body.start(t);

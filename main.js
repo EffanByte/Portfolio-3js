@@ -4,13 +4,16 @@ import { LightAudio } from './lightAudio.js';
 import { SceneFog } from './sceneFog.js';
 import { createNeonMarquee } from './neonMarquee.js';
 import { BeamDust } from './beamDust.js';
-import { CoinSlotLight } from './coinSlot.js';
+import { CoinSlotLight, COIN_DURATION } from './coinSlot.js';
 import { NightWindow } from './nightWindow.js';
+import { CabinetControls } from './cabinetControls.js';
 import { showPortfolioFallback } from './fallback.js';
+import { surfaceTransform } from './surfaceTransform.js';
 
 const canvas = document.querySelector('#c');
 const enterButton = document.querySelector('#enter-arcade');
 const exitButton = document.querySelector('#exit-arcade');
+const coinButton = document.querySelector('#insert-coin');
 const status = document.querySelector('#scene-status');
 const soundButton = document.querySelector('#toggle-sound');
 const lightSound = new LightAudio();
@@ -22,6 +25,8 @@ const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerH
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
+// Only the coin uses a clipping plane, to hide the part already in the slot.
+renderer.localClippingEnabled = true;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 // The cabinet and light stay in place, so its shadow only needs one update.
@@ -35,8 +40,16 @@ let opened = false;
 let opening = null;
 let screenSurface = null;
 let finishOpening = null;
+let slowScreenTimer = 0;
 let cabinetBounds = null;
 let idleMaterial = null;
+let idleDisplay = null;
+// Coins put in the slot and not yet spent. Starting spends one; starting with
+// none puts one in first, so the coin always drops but never blocks the way.
+let credits = 0;
+let coinsInFlight = 0;
+let startOnLanding = false;
+let startTimer = 0;
 let floor = null;
 let spotlightBeam = null;
 let beamVisibility = 1;
@@ -56,6 +69,14 @@ let neonMarquee = null;
 let beamDust = null;
 let coinSlot = null;
 let nightWindow = null;
+let controls = null;
+let windowCenter = null;
+// Seated at the screen, pointing well outside it turns the head that way and
+// it stays turned: right towards the window, down to the controls, up to the
+// marquee. Pointing back at the screen turns it back. x and y run from -1 to 1
+// and move on a spring; `limits` holds the rest pose and the angle to each
+// target, and `zone` the screen's place on the page while turned.
+const look = { x: 0, y: 0, vx: 0, vy: 0, targetX: 0, targetY: 0, last: 0, around: false, limits: null, zone: null };
 const viewDirection = new THREE.Vector3(1, 0.04, 0.14).normalize();
 const worldUp = new THREE.Vector3(0, 1, 0);
 
@@ -195,7 +216,8 @@ function updateSpotlightBeam() {
   const now = performance.now(), animate = !reducedMotion.matches;
   atmosphere?.update(now, beamVisibility, animate);
   beamDust?.update(now, lightLevel, beamVisibility, animate, renderer, camera);
-  nightWindow?.update(now, beamVisibility, animate);
+  // The window stays up while reading, so the visitor can turn to look at it.
+  nightWindow?.update(now, 1, animate);
 }
 
 function syncAtmosphereAnimation() {
@@ -205,7 +227,9 @@ function syncAtmosphereAnimation() {
   const live = !document.hidden && !opened && !reducedMotion.matches;
   coinSlot?.sync(live);
   nightWindow?.sync(live);
-  if (atmosphere && live) {
+  // While reading, the rain only moves when the visitor looks away from the screen.
+  const lookingAround = look.around && opened && !document.hidden && !reducedMotion.matches;
+  if (atmosphere && (live || lookingAround)) {
     // Slow drift needs only ten updates per second; camera moves and flashes
     // still request their own frames independently.
     atmosphereTimer = setInterval(requestRender, 100);
@@ -297,10 +321,18 @@ function poseForView(zoomed) {
     const rotation = screen.getWorldQuaternion(new THREE.Quaternion());
     const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(rotation);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(rotation);
+    // Frame the screen with the control panel below it. Measured along the
+    // screen's own up axis from its centre: the screen spans +/-0.265 m and the
+    // front row of buttons sits about 0.42 m below. The camera stays parallel
+    // to the screen, so the screen projects to a flat rectangle and the page
+    // on it stays sharp. On narrow screens the width decides: 0.76 m keeps the
+    // whole panel, buttons included, in view beside the 0.61 m screen.
+    const top = 0.29, bottom = -0.47;
     const tangent = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const distance = Math.max(0.53 / (2 * tangent * 0.82), 0.61 / (2 * tangent * camera.aspect * 0.9));
-    const position = target.clone().addScaledVector(normal, distance);
-    return { position, quaternion: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(position, target, up)) };
+    const distance = Math.max((top - bottom) / (2 * tangent), 0.76 / (2 * tangent * camera.aspect));
+    const position = target.clone().addScaledVector(normal, distance).addScaledVector(up, (top + bottom) / 2);
+    const ahead = position.clone().sub(normal);
+    return { position, quaternion: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(position, ahead, up)) };
   }
   const target = cabinetBounds.getCenter(new THREE.Vector3());
   const size = cabinetBounds.getSize(new THREE.Vector3());
@@ -329,12 +361,157 @@ function placeNightWindow() {
   const center = ray.ray.at((windowWallX - ray.ray.origin.x) / ray.ray.direction.x, new THREE.Vector3());
   center.y = THREE.MathUtils.clamp(center.y, 1.7, 3.6);
   nightWindow.setCenter(center);
+  windowCenter = center;
 }
 
-function applyPose(pose) {
-  camera.position.copy(pose.position);
-  camera.quaternion.copy(pose.quaternion);
-  camera.updateMatrixWorld();
+// Angles from the seated pose to what each side of the screen looks at.
+// Yaw is positive to the right about the world's vertical; pitch is positive
+// upwards, relative to the rest pose's own downward tilt.
+function updateLookLimits() {
+  if (!screen || !cabinetBounds || !windowCenter) return;
+  const rest = poseForView(true);
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(rest.quaternion);
+  const ahead = new THREE.Vector3(forward.x, 0, forward.z).normalize();
+  const right = new THREE.Vector3(-ahead.z, 0, ahead.x);
+  const restPitch = Math.asin(forward.y);
+  const angles = point => {
+    const d = point.clone().sub(rest.position);
+    const along = d.dot(ahead), side = d.dot(right);
+    return { yaw: Math.atan2(side, along), pitch: Math.atan2(d.y, Math.hypot(along, side)) - restPitch };
+  };
+  const toWindow = angles(windowCenter);
+  const toControls = angles(cabinet.localToWorld(new THREE.Vector3(0.45, 0.96, -0.03)));
+  const center = cabinetBounds.getCenter(new THREE.Vector3());
+  const toMarquee = angles(new THREE.Vector3(cabinetBounds.max.x - 0.1, cabinetBounds.max.y - 0.15, center.z));
+  // The screen's rectangle at rest, in CSS pixels: pointing inside it is reading.
+  const viewer = camera.clone();
+  applyPose(rest, viewer);
+  const corners = [[-0.305, 0.265], [0.305, -0.265]].map(([x, y]) => screen.localToWorld(new THREE.Vector3(x, y, 0)).project(viewer));
+  look.limits = {
+    rest,
+    yawRight: THREE.MathUtils.clamp(toWindow.yaw, 0.35, 0.95),
+    pitchRight: THREE.MathUtils.clamp(toWindow.pitch, -0.3, 0.45),
+    yawLeft: 0.6,
+    pitchDown: THREE.MathUtils.clamp(toControls.pitch * 1.25, -0.6, -0.15),
+    pitchUp: THREE.MathUtils.clamp(toMarquee.pitch, 0.15, 0.5),
+    rect: {
+      left: (corners[0].x + 1) * innerWidth / 2, right: (corners[1].x + 1) * innerWidth / 2,
+      top: (1 - corners[0].y) * innerHeight / 2, bottom: (1 - corners[1].y) * innerHeight / 2
+    }
+  };
+  look.zone = look.targetX || look.targetY ? returnZone(look.targetX, look.targetY) : null;
+}
+
+// Where the screen will sit on the page once the head has turned to (x, y):
+// pointing there turns it back. If the screen is turned out of view, a strip
+// along the edge it went past stands in for it, so the way back is always there.
+function returnZone(x, y) {
+  const viewer = camera.clone();
+  applyPose(lookPose(x, y), viewer);
+  const points = [[-0.305, 0.265], [0.305, 0.265], [0.305, -0.265], [-0.305, -0.265]].map(([u, v]) => {
+    const point = screen.localToWorld(new THREE.Vector3(u, v, 0)).project(viewer);
+    return [(point.x + 1) * innerWidth / 2, (1 - point.y) * innerHeight / 2];
+  });
+  const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
+  const width = Math.max(56, innerWidth * 0.12), height = Math.max(56, innerHeight * 0.12);
+  const left = THREE.MathUtils.clamp(Math.min(...xs), 0, innerWidth - width);
+  const top = THREE.MathUtils.clamp(Math.min(...ys), 0, innerHeight - height);
+  const zone = {
+    left, top,
+    right: THREE.MathUtils.clamp(Math.max(...xs), left + width, innerWidth),
+    bottom: THREE.MathUtils.clamp(Math.max(...ys), top + height, innerHeight)
+  };
+  // Turned sideways, the whole cabinet stands beside the view, marquee to
+  // base: anywhere on that column counts as the machine.
+  if (x) { zone.top = 0; zone.bottom = innerHeight; }
+  return zone;
+}
+
+function setLookTarget(x, y) {
+  if (!opened || transition || reducedMotion.matches || !look.limits) x = y = 0;
+  if (x === look.targetX && y === look.targetY) return;
+  if (look.x === look.targetX && look.y === look.targetY) look.last = performance.now();
+  look.targetX = x;
+  look.targetY = y;
+  look.zone = x || y ? returnZone(x, y) : null;
+  const around = Math.hypot(x, y) > 0.05;
+  if (around !== look.around) {
+    look.around = around;
+    syncAtmosphereAnimation();
+  }
+  requestRender();
+}
+
+function resetLook() {
+  look.x = look.y = look.vx = look.vy = look.targetX = look.targetY = 0;
+  look.zone = null;
+  if (look.around) {
+    look.around = false;
+    syncAtmosphereAnimation();
+  }
+}
+
+// At rest, the head turns once the pointer is well past the screen's edge: a
+// third of the way to the window's edge, and at least 24 px where there is
+// room. It turns all the way and stays turned until the pointer is back on
+// the screen, wherever the turn has put it, so small movements never nudge it.
+function lookFromPointer(clientX, clientY) {
+  const { rect } = look.limits ?? {};
+  if (!rect) return;
+  if (look.targetX || look.targetY) {
+    const zone = look.zone;
+    if (zone && clientX >= zone.left && clientX <= zone.right && clientY >= zone.top && clientY <= zone.bottom) setLookTarget(0, 0);
+    return;
+  }
+  const past = (value, low, high, size) => {
+    // Where there is little room past the screen, most of what there is.
+    const reach = margin => Math.min(Math.max(24, margin / 3), margin * 0.6);
+    return value < low - reach(low) ? -1 : value > high + reach(size - high) ? 1 : 0;
+  };
+  const x = past(clientX, rect.left, rect.right, innerWidth);
+  const y = -past(clientY, rect.top, rect.bottom, innerHeight);
+  if (x || y) setLookTarget(x, y);
+}
+
+const neckOffset = new THREE.Vector3(0, 0.07, -0.1);
+function lookPose(x = look.x, y = look.y) {
+  const { rest, yawRight, pitchRight, yawLeft, pitchDown, pitchUp } = look.limits;
+  const yaw = x >= 0 ? x * yawRight : x * yawLeft;
+  const pitch = (y >= 0 ? y * pitchUp : -y * pitchDown)
+    + Math.max(0, x) * pitchRight * (1 - Math.abs(y));
+  const quaternion = new THREE.Quaternion().setFromAxisAngle(worldUp, -yaw)
+    .multiply(rest.quaternion)
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch));
+  // Turn about the neck, a little behind and below the eyes, not the eyes themselves.
+  const neck = rest.position.clone().sub(neckOffset.clone().applyQuaternion(rest.quaternion));
+  return { position: neck.add(neckOffset.clone().applyQuaternion(quaternion)), quaternion };
+}
+
+function updateLook(time) {
+  const dt = Math.min(0.1, Math.max(0, (time - look.last) / 1000));
+  look.last = time;
+  // A critically damped spring: the turn eases in and out and never overshoots.
+  const omega = 6.5, steps = Math.max(1, Math.ceil(dt / 0.008));
+  for (let step = 0; step < steps; step++) {
+    const h = dt / steps;
+    look.vx += (omega * omega * (look.targetX - look.x) - 2 * omega * look.vx) * h;
+    look.vy += (omega * omega * (look.targetY - look.y) - 2 * omega * look.vy) * h;
+    look.x += look.vx * h;
+    look.y += look.vy * h;
+  }
+  if (Math.hypot(look.targetX - look.x, look.targetY - look.y) < 0.001 && Math.hypot(look.vx, look.vy) < 0.003) {
+    look.x = look.targetX;
+    look.y = look.targetY;
+    look.vx = look.vy = 0;
+    return false;
+  }
+  return true;
+}
+
+function applyPose(pose, target = camera) {
+  target.position.copy(pose.position);
+  target.quaternion.copy(pose.quaternion);
+  target.updateMatrixWorld();
 }
 
 function moveToView(zoomed, duration) {
@@ -368,6 +545,17 @@ function updateEntryTarget() {
   enterButton.style.width = `${max.x - min.x}px`;
   enterButton.style.height = `${max.y - min.y}px`;
   enterButton.hidden = false;
+  if (!coinSlot) return;
+  // The coin slot's own target, at least 44 px square for fingers.
+  const corners = coinSlot.corners().map(corner => corner.project(camera));
+  const xs = corners.map(point => (point.x * 0.5 + 0.5) * window.innerWidth);
+  const ys = corners.map(point => (-point.y * 0.5 + 0.5) * window.innerHeight);
+  const width = Math.max(44, Math.max(...xs) - Math.min(...xs)), height = Math.max(44, Math.max(...ys) - Math.min(...ys));
+  coinButton.style.left = `${(Math.max(...xs) + Math.min(...xs) - width) / 2}px`;
+  coinButton.style.top = `${(Math.max(...ys) + Math.min(...ys) - height) / 2}px`;
+  coinButton.style.width = `${width}px`;
+  coinButton.style.height = `${height}px`;
+  coinButton.hidden = false;
 }
 
 function render(time) {
@@ -389,6 +577,17 @@ function render(time) {
       }
     }
   }
+  let moving = false;
+  if (opened && !transition && look.limits) {
+    moving = updateLook(time);
+    applyPose(lookPose());
+  }
+  // The shadow map is normally drawn once, but the stick and buttons cast
+  // shadows too: redraw it while they move, and once more as they come to rest.
+  const controlsActive = controls?.active;
+  if (controls?.update(time)) moving = true;
+  if (controlsActive) renderer.shadowMap.needsUpdate = true;
+  if (coinSlot?.update(time)) moving = true;
   camera.updateMatrixWorld();
   updateSpotlightBeam();
   renderer.render(scene, camera);
@@ -400,7 +599,7 @@ function render(time) {
   pendingTinkStrength = 0;
   if (opened && screenLoaded && !transition) positionPortfolioScreen();
   updateEntryTarget();
-  if (transition) requestRender();
+  if (transition || moving) requestRender();
 }
 
 function resize() {
@@ -414,6 +613,7 @@ function resize() {
     if (transition) moveToView(opened, 250);
     else applyPose(poseForView(opened));
     placeNightWindow();
+    updateLookLimits();
   }
   requestRender();
 }
@@ -427,6 +627,10 @@ document.addEventListener('visibilitychange', () => {
 });
 reducedMotion.addEventListener('change', syncSpotlightFlicker);
 reducedMotion.addEventListener('change', syncAtmosphereAnimation);
+reducedMotion.addEventListener('change', () => setLookTarget(0, 0));
+window.addEventListener('pointermove', event => {
+  if (event.pointerType === 'mouse' && opened) lookFromPointer(event.clientX, event.clientY);
+});
 canvas.addEventListener('webglcontextrestored', () => {
   renderer.shadowMap.needsUpdate = true;
   requestRender();
@@ -434,9 +638,17 @@ canvas.addEventListener('webglcontextrestored', () => {
 resize();
 
 function createIdleScreen() {
-  const display = document.createElement('canvas');
-  display.width = 610; display.height = 530;
-  const context = display.getContext('2d');
+  idleDisplay = document.createElement('canvas');
+  idleDisplay.width = 610; idleDisplay.height = 530;
+  const texture = new THREE.CanvasTexture(idleDisplay);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  idleMaterial = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, fog: false });
+  drawIdleScreen();
+  return idleMaterial;
+}
+
+function drawIdleScreen() {
+  const context = idleDisplay.getContext('2d');
   const glow = context.createRadialGradient(305, 265, 5, 305, 265, 370);
   glow.addColorStop(0, '#142b25'); glow.addColorStop(1, '#020605');
   context.fillStyle = glow; context.fillRect(0, 0, 610, 530);
@@ -447,23 +659,32 @@ function createIdleScreen() {
   context.fillText("EFFAN'S / PORTFOLIO", 305, 180);
   context.fillStyle = '#e5f5e8';
   context.font = 'bold 64px monospace';
-  context.fillText('CLICK HERE', 305, 258);
-  context.fillText('TO START', 305, 330);
-  const texture = new THREE.CanvasTexture(display);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, fog: false });
+  const [first, second] = credits ? ['PRESS', 'START'] : ['CLICK HERE', 'TO START'];
+  context.fillText(first, 305, 258);
+  context.fillText(second, 305, 330);
+  // The arcade's bottom line: what to do next, and the credit count.
+  context.font = 'bold 28px monospace';
+  context.textAlign = 'left';
+  context.fillStyle = '#7ba28d';
+  context.fillText(credits ? 'CLICK TO PLAY' : 'INSERT COIN', 52, 462);
+  context.textAlign = 'right';
+  context.fillStyle = credits ? '#f2c66d' : '#7ba28d';
+  context.fillText(`CREDIT ${String(credits).padStart(2, '0')}`, 558, 462);
+  if (idleMaterial) idleMaterial.map.needsUpdate = true;
+  requestRender();
 }
 
-// The reading camera faces the display head-on. Project its corners once the
-// camera settles so the interactive frame can stay in a single, flat DOM layer.
+// The 610 x 530 page sits over the display's four projected corners.
+const screenCorners = [[-0.305, 0.265], [0.305, 0.265], [-0.305, -0.265], [0.305, -0.265]].map(([x, y]) => new THREE.Vector3(x, y, 0));
 function positionPortfolioScreen() {
-  const corner = (x, y) => screen.localToWorld(new THREE.Vector3(x, y, 0)).project(camera);
-  const topLeft = corner(-0.305, 0.265);
-  const topRight = corner(0.305, 0.265);
-  const scale = (topRight.x - topLeft.x) * innerWidth / (2 * 610);
-  screenSurface.style.left = (1 + topLeft.x) * innerWidth / 2 + 'px';
-  screenSurface.style.top = (1 - topLeft.y) * innerHeight / 2 + 'px';
-  screenSurface.style.transform = `scale(${scale})`;
+  const transform = surfaceTransform(screen, screenCorners, 610, 530, camera);
+  // A corner behind the camera cannot be mapped; the screen is out of view then anyway.
+  if (!transform) {
+    screenSurface.style.opacity = '0';
+    return;
+  }
+  screenSurface.style.opacity = '';
+  screenSurface.style.transform = transform;
   if (screenSurface.style.visibility === 'hidden') {
     screenSurface.style.visibility = 'visible';
     screenSurface.querySelector('iframe').contentDocument.querySelector('[data-section]')?.focus({ preventScroll: true });
@@ -486,6 +707,7 @@ function createPortfolioScreen() {
     iframe.src = '/arcadescreen.html';
     iframe.addEventListener('load', () => {
       if (screenSurface !== surface) { resolve(null); return; }
+      wireScreenToControls(iframe);
       iframe.contentDocument.addEventListener('keydown', event => {
         // Escape is reserved for the portfolio's own back navigation.
         if (event.key === 'Escape' && (!iframe.contentDocument.body.dataset.view || iframe.contentDocument.body.dataset.view === 'menu')) {
@@ -504,12 +726,16 @@ function createPortfolioScreen() {
         screenView = view;
         lightSound.playScreen(view === 'menu' ? 'close' : 'open');
         if (from !== to) {
-          lightSound.playWalk(to ? 'enter' : 'leave');
+          lightSound.playWalk(to ? 'enter' : 'leave', to || from);
           lightSound.setRoom(to);
         }
       });
+      // The CV notebook in the corridor: its cover, and its pages turning.
+      iframe.contentWindow.addEventListener('arcade:paper', event => lightSound.playPaper(event.detail.kind));
       screenLoaded = true;
+      clearTimeout(slowScreenTimer);
       status.hidden = true;
+      delete status.dataset.slowScreen;
       requestRender();
       finishOpening = null;
       resolve(iframe);
@@ -520,15 +746,129 @@ function createPortfolioScreen() {
   return opening;
 }
 
+// The cabinet's controls follow what the visitor does on the screen: moving
+// between items, arrow keys or scrolling push the joystick that way; choosing
+// something presses the green button, going back the red one.
+function wireScreenToControls(iframe) {
+  const page = iframe.contentDocument, view = iframe.contentWindow;
+  const interactive = 'button, a[href], [role="button"]';
+  let current = null, keyedAt = -Infinity;
+  const middle = element => {
+    const box = element.getBoundingClientRect();
+    return [box.left + box.width / 2, box.top + box.height / 2];
+  };
+  const moveTo = element => {
+    if (!element || element === current) return;
+    const previous = current;
+    current = element;
+    // Arrow keys already pushed the stick; focus that follows them should not again.
+    if (!previous?.isConnected || performance.now() - keyedAt < 150) return;
+    const [x0, y0] = middle(previous), [x1, y1] = middle(element);
+    const length = Math.hypot(x1 - x0, y1 - y0);
+    if (length > 4) controls?.tilt((x1 - x0) / length, (y0 - y1) / length);
+  };
+  const choose = element => {
+    if (element.matches('.step-button')) controls?.tilt(element.id.includes('previous') ? -1 : 1, 0);
+    else controls?.press(element.matches('.back-button') ? 'back' : 'yes');
+  };
+  // A new view moves focus by itself; that is not the visitor pushing the stick.
+  view.addEventListener('arcade:view', () => { current = null; });
+  page.addEventListener('pointerover', event => {
+    if (event.pointerType === 'mouse') moveTo(event.target.closest?.(interactive));
+  });
+  page.addEventListener('focusin', event => moveTo(event.target.closest?.(interactive)));
+  // The page covers the screen, so pointing anywhere on it while the head is
+  // turned is pointing back at the machine.
+  page.addEventListener('pointermove', event => {
+    if (event.pointerType === 'mouse' && (look.targetX || look.targetY)) setLookTarget(0, 0);
+  });
+  page.addEventListener('keydown', event => {
+    const direction = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key];
+    if (direction) {
+      keyedAt = performance.now();
+      controls?.tilt(...direction, 200);
+    } else if (event.key === 'Escape') controls?.press('back');
+  }, true);
+  page.addEventListener('wheel', event => {
+    if (Math.abs(event.deltaY) >= Math.abs(event.deltaX)) controls?.tilt(0, -Math.sign(event.deltaY), 160);
+    else controls?.tilt(Math.sign(event.deltaX), 0, 160);
+  }, { passive: true, capture: true });
+  page.addEventListener('pointerdown', event => {
+    const element = event.button === 0 && event.target.closest?.(interactive);
+    if (element) choose(element);
+  }, true);
+  // Keyboard activation arrives as a click with no pointer behind it.
+  page.addEventListener('click', event => {
+    const element = event.detail === 0 && event.target.closest?.(interactive);
+    if (element) choose(element);
+  }, true);
+}
+
+// Put a coin in the slot. With `start`, the game starts once it lands.
+function insertCoin(start = false) {
+  if (!coinSlot || opened || transition) return;
+  if (start) startOnLanding = true;
+  // A few coins can be in the air at once; a held key should not fire a stream.
+  if (coinsInFlight >= 3) return;
+  const instant = reducedMotion.matches;
+  coinsInFlight++;
+  lightSound.playCoin(instant ? 0 : COIN_DURATION);
+  coinSlot.insert(() => {
+    coinsInFlight--;
+    credits = Math.min(9, credits + 1);
+    drawIdleScreen();
+    if (startOnLanding && !coinsInFlight && !opened) {
+      // A beat to see the credit register before the camera moves in.
+      clearTimeout(startTimer);
+      startTimer = setTimeout(() => {
+        startOnLanding = false;
+        openPortfolio();
+      }, instant ? 0 : 320);
+    }
+  }, instant);
+}
+
+// Clicking the cabinet: start on a credit, or drop a coin in first.
+function startGame() {
+  if (!cabinet || opened || startOnLanding) return;
+  if (credits > 0 && !coinsInFlight) { openPortfolio(); return; }
+  // The screen loads while the coin drops, so the coin costs no waiting.
+  void createPortfolioScreen();
+  if (coinsInFlight) startOnLanding = true;
+  else insertCoin(true);
+}
+
+function showCredits(iframe, count) {
+  const label = iframe?.contentDocument?.querySelector('.credit')?.lastChild;
+  if (label?.nodeType === Node.TEXT_NODE) label.textContent = `${count} CREDIT${count === 1 ? '' : 'S'}`;
+}
+
 async function openPortfolio() {
   if (!cabinet || opened) return;
   opened = true;
+  // The status bar shows the credits there were when the game started.
+  const playing = Math.max(1, credits);
+  credits = Math.max(0, credits - 1);
+  drawIdleScreen();
+  coinButton.hidden = true;
+  coinSlot?.hover(false);
+  resetLook();
+  controls?.press('yes');
   syncSpotlightFlicker();
   syncAtmosphereAnimation();
   void syncLightAudio();
   enterButton.hidden = true;
   moveToView(true, 1000);
-  await createPortfolioScreen();
+  // On a slow connection, say so rather than leaving the idle screen up.
+  clearTimeout(slowScreenTimer);
+  slowScreenTimer = setTimeout(() => {
+    if (!opened || screenLoaded) return;
+    status.textContent = 'Loading the portfolio…';
+    status.dataset.slowScreen = 'true';
+    status.hidden = false;
+  }, 2500);
+  const iframe = await createPortfolioScreen();
+  if (opened) showCredits(iframe, playing);
 }
 
 function roomOfView(view) {
@@ -538,12 +878,25 @@ function roomOfView(view) {
 function closePortfolio() {
   lightSound.setRoom(null);
   if (!opened) return;
+  controls?.press('back');
   opened = false;
+  resetLook();
   syncSpotlightFlicker();
   syncAtmosphereAnimation();
   void syncLightAudio();
   exitButton.hidden = true;
-  // Removing the frame also stops videos/GIFs, freeing them until the next visit.
+  clearTimeout(slowScreenTimer);
+  if (status.dataset.slowScreen) { status.hidden = true; delete status.dataset.slowScreen; }
+  // Cancel the screen's GIF and video downloads before removing it. Removing
+  // the frame alone could leave them occupying the connection, and the next
+  // visit's screen then waited seconds behind megabytes of preview.
+  const screenFrame = screenSurface?.querySelector('iframe');
+  try {
+    screenFrame?.contentWindow?.stopPreviews?.();
+    screenFrame?.contentWindow?.stop();
+  } catch (error) {
+    console.warn('Could not stop the portfolio screen downloads:', error);
+  }
   screenSurface?.remove();
   screenSurface = null;
   finishOpening?.(null);
@@ -560,7 +913,7 @@ function closePortfolio() {
 // separately for page navigations, and the 8 KB page itself is cached per
 // frame, so it is left to load on click.)
 const portfolioFiles = [
-  '/arcade-menu.css', '/arcade-projects.js', '/arcade-experience.js',
+  '/arcade-menu.css', '/arcade-projects.js', '/arcade-experience.js', '/arcade-cv.js',
   '/arcade-menu.js', '/arcade-horror.js', '/arcade-assets/PixelifySans.ttf',
   '/arcade-assets/chevron-left.svg', '/arcade-assets/chevron-right.svg'
 ];
@@ -581,10 +934,17 @@ function schedulePortfolioPrefetch() {
 }
 enterButton.addEventListener('pointerenter', prefetchPortfolio);
 enterButton.addEventListener('focus', prefetchPortfolio);
-enterButton.addEventListener('click', openPortfolio);
+enterButton.addEventListener('click', startGame);
+coinButton.addEventListener('click', () => insertCoin());
+coinButton.addEventListener('pointerenter', () => coinSlot?.hover(true));
+coinButton.addEventListener('pointerleave', () => coinSlot?.hover(false));
+coinButton.addEventListener('focus', () => coinSlot?.hover(true));
+coinButton.addEventListener('blur', () => coinSlot?.hover(false));
 exitButton.addEventListener('click', closePortfolio);
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && opened) closePortfolio();
+  // C drops a coin, as on an arcade's coin button.
+  else if (event.key?.toLowerCase() === 'c' && !opened && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) insertCoin();
 });
 
 new GLTFLoader().load('/arcade-machine/Arcade_Machine.glb', gltf => {
@@ -618,7 +978,7 @@ new GLTFLoader().load('/arcade-machine/Arcade_Machine.glb', gltf => {
   syncAtmosphereAnimation();
   renderer.shadowMap.needsUpdate = true;
   syncSpotlightFlicker();
-  idleMaterial = createIdleScreen();
+  createIdleScreen();
   screen = new THREE.Mesh(new THREE.PlaneGeometry(0.61, 0.53), idleMaterial);
   screen.name = 'Arcade display';
   screen.position.set(0.3, 1.348, 0);
@@ -629,6 +989,7 @@ new GLTFLoader().load('/arcade-machine/Arcade_Machine.glb', gltf => {
   cabinet.add(screenGlow);
   // Mounted on the coin door in the lower front panel.
   coinSlot = new CoinSlotLight(cabinet, new THREE.Vector3(0.318, 0.4, -0.2), requestRender);
+  controls = new CabinetControls(cabinet, requestRender);
   syncAtmosphereAnimation();
   void createNeonMarquee(cabinet).then(marquee => {
     neonMarquee = marquee;
@@ -636,7 +997,8 @@ new GLTFLoader().load('/arcade-machine/Arcade_Machine.glb', gltf => {
   }).catch(error => console.warn('Could not load the neon marquee:', error));
   applyPose(poseForView(false));
   placeNightWindow();
-  canvas.setAttribute('aria-label', "An illuminated arcade cabinet with an amber EFFAN'S PORTFOLIO neon sign and a CLICK HERE TO START prompt");
+  updateLookLimits();
+  canvas.setAttribute('aria-label', "An illuminated arcade cabinet with an amber EFFAN'S PORTFOLIO neon sign, a CLICK HERE TO START prompt and a lit coin slot");
   updateSoundButton();
   soundButton.hidden = false;
   requestRender();

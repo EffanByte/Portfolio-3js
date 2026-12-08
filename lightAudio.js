@@ -1,6 +1,8 @@
 import { WeatherSound } from './weatherSound.js';
 import { ScreenSound } from './screenSound.js';
 import { RoomSound } from './roomSound.js';
+import { CoinSound } from './coinSound.js';
+import { PaperSound } from './paperSound.js';
 
 // Decode once on user activation; flicker frames can then play short samples
 // without media-element seeking, loading delays, or an independent tink loop.
@@ -21,6 +23,8 @@ export class LightAudio {
     this.weather = null;
     this.screen = null;
     this.rooms = null;
+    this.coin = null;
+    this.paper = null;
     this.room = null;
     this.enabled = false;
     this.hidden = false;
@@ -100,9 +104,9 @@ export class LightAudio {
     if (this.playing && this.rooms) this.rooms.setRoom(this.opened ? room : null);
   }
 
-  playWalk(direction) {
+  playWalk(direction, room) {
     if (!this.playing || !this.rooms) return false;
-    this.rooms.walk(direction);
+    this.rooms.walk(direction, room);
     return true;
   }
 
@@ -118,6 +122,34 @@ export class LightAudio {
     if (!this.playing) return false;
     this.screen ??= new ScreenSound(this.context, this.master);
     this.screen.play(kind);
+    return true;
+  }
+
+  // A coin going into the slot, landing `landing` seconds from now. Unlike the
+  // ambience this needs no decoded samples, so it can play on the very click
+  // that first unlocks audio.
+  playCoin(landing) {
+    if (!this.enabled || this.hidden || !this.context || this.context.state === 'closed') return false;
+    const play = delay => {
+      this.coin ??= new CoinSound(this.context, this.master);
+      this.coin.play(delay);
+    };
+    if (this.context.state === 'running') play(landing);
+    else {
+      // The first click's resume may still be settling.
+      const asked = performance.now();
+      this.context.resume().then(() => {
+        if (this.enabled && !this.hidden) play(landing - (performance.now() - asked) / 1000);
+      }, () => {});
+    }
+    return true;
+  }
+
+  // The CV notebook on the screen: 'open', 'turn' or 'close'.
+  playPaper(kind) {
+    if (!this.playing) return false;
+    this.paper ??= new PaperSound(this.context, this.master);
+    this.paper.play(kind);
     return true;
   }
 

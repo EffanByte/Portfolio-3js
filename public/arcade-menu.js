@@ -8,10 +8,12 @@ const views = {
   projects: document.getElementById('projects-view'),
   detail: document.getElementById('project-detail-view'),
   experience: document.getElementById('experience-view'),
-  contact: document.getElementById('contact-view')
+  contact: document.getElementById('contact-view'),
+  cv: document.getElementById('cv-view')
 };
 
 function setView(name) {
+  if (activeView === 'cv' && name !== 'cv') closeCv();
   activeView = name;
   Object.entries(views).forEach(([viewName, element]) => {
     element.hidden = viewName !== name;
@@ -22,7 +24,9 @@ function setView(name) {
   updatePreviewPlayback();
 }
 
+let previewsStopped = false;
 function updatePreviewPlayback() {
+  if (previewsStopped) return;
   const visible = !document.hidden;
   // GIFs cannot be paused: show the still instead while the carousel is hidden.
   projectCards.forEach((card, index) => {
@@ -70,9 +74,11 @@ function loadGif(url, urgent) {
   while (gifsActive < 2 && gifQueue.length) {
     const next = gifQueue.shift(), loading = gifLoads.get(next), probe = new Image();
     loading.started = true;
+    loading.probe = probe;
     gifsActive++;
     probe.onload = probe.onerror = () => {
       gifsActive--;
+      loading.probe = null;
       loading.ok = probe.naturalWidth > 0;
       loading.waiting.splice(0).forEach(done => done(loading.ok));
       loadGif(next);
@@ -81,6 +87,25 @@ function loadGif(url, urgent) {
   }
   return entry;
 }
+
+// Called by the page around the cabinet just before it removes this screen.
+// Cancels GIF and video downloads still in flight: left running, they kept
+// the connection busy and the next visit's screen waited behind them.
+window.stopPreviews = () => {
+  previewsStopped = true;
+  gifQueue.length = 0;
+  gifLoads.forEach(entry => {
+    if (!entry.probe) return;
+    entry.probe.onload = entry.probe.onerror = null;
+    entry.probe.removeAttribute('src');
+  });
+  document.querySelectorAll('img').forEach(image => image.removeAttribute('src'));
+  const video = document.getElementById('project-video');
+  video.pause();
+  video.removeAttribute('src');
+  video.removeAttribute('poster');
+  video.load();
+};
 
 function playGif(image, project, urgent = false) {
   const url = projectGifUrl(project);
@@ -588,6 +613,193 @@ function showContact() {
   document.getElementById('view-announcement').textContent = 'Contact details. LinkedIn, GitHub, and email.';
 }
 
+// ---------- CV: a notebook the character looks down at ----------
+// The corridor behind draws the book, the hands and the paper (arcade-horror.js);
+// this lays the writing over its pages. The CV is flowed into as many pages as
+// it needs at the book's size, two to a spread, or one on a narrow screen.
+const cvView = document.getElementById('cv-view');
+const cvBook = document.getElementById('cv-book');
+const cvPages = ['cv-page-left', 'cv-page-right'].map(id => document.getElementById(id));
+const cvMeasure = document.getElementById('cv-measure').querySelector('.cv-flow');
+const cvSingle = matchMedia('(max-aspect-ratio: 4/5)');
+// The corridor says when the cover opens, the pages lie flat and a leaf has
+// turned ('arcade:book'); these only stand in if it never does.
+const CV_OPEN_FALLBACK_MS = 2600, CV_TURN_FALLBACK_MS = 1200;
+let cvBlocks = null, cvSheets = [], cvSpread = 0, cvLayoutKey = '';
+let cvTurning = 0, cvCovered = false, cvOpenTimer = 0, cvTurnTimer = 0;
+
+function cvElement(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+function cvLink({ label, url }) {
+  const anchor = cvElement('a', 'cv-link', label);
+  anchor.href = url;
+  if (!url.startsWith('mailto:')) { anchor.target = '_blank'; anchor.rel = 'noopener noreferrer'; }
+  return anchor;
+}
+function cvLinks(links) {
+  const row = cvElement('p', 'cv-links');
+  links.forEach(item => row.append(cvLink(item)));
+  return row;
+}
+
+// Small pieces, so a page can end between any two; a heading is never left
+// at the foot of a page.
+function buildCvBlocks() {
+  const cv = arcadeCv, blocks = [];
+  const heading = text => cvElement('h3', 'cv-heading', text);
+  const head = cvElement('header', 'cv-head');
+  const contact = cvElement('p', 'cv-contact');
+  contact.append(cvElement('span', '', cv.location));
+  cv.contact.forEach(item => contact.append(cvLink(item)));
+  head.append(cvElement('p', 'cv-stamp', 'Case file'), cvElement('p', 'cv-name', cv.name), cvElement('p', 'cv-title', cv.title), contact);
+  blocks.push(head, heading('Skills'));
+  const skills = cvElement('dl', 'cv-skills');
+  for (const [term, value] of cv.skills) skills.append(cvElement('dt', '', term), cvElement('dd', '', value));
+  blocks.push(skills, heading('Experience'));
+  for (const entry of cv.experience) {
+    const first = cvElement('section', 'cv-entry');
+    const top = cvElement('p', 'cv-entry-top');
+    top.append(cvElement('strong', '', entry.role), cvElement('span', 'cv-dates', entry.dates));
+    const points = entry.points.map(point => {
+      const list = cvElement('ul', 'cv-points');
+      list.append(cvElement('li', '', point));
+      return list;
+    });
+    first.append(top, cvElement('p', 'cv-place', entry.place), points.shift());
+    blocks.push(first, ...points);
+    if (entry.links?.length) blocks.push(cvLinks(entry.links));
+  }
+  blocks.push(heading('Projects'));
+  for (const entry of cv.projects) {
+    const block = cvElement('section', 'cv-entry');
+    const top = cvElement('p', 'cv-entry-top');
+    top.append(cvElement('strong', '', entry.name), cvElement('span', 'cv-dates', entry.stack));
+    block.append(top, cvElement('p', 'cv-text', entry.text));
+    blocks.push(block);
+    if (entry.links.length) blocks.push(cvLinks(entry.links));
+  }
+  blocks.push(heading('Education'));
+  const education = cvElement('section', 'cv-entry');
+  education.append(cvElement('p', 'cv-entry-top', cv.education.degree), cvElement('p', 'cv-place', cv.education.detail));
+  blocks.push(education, cvElement('p', 'cv-end', 'End of file. The PDF has the full CV.'));
+  return blocks;
+}
+
+// Fill pages in a hidden page of the same size until each overflows.
+function paginateCv() {
+  cvBlocks ??= buildCvBlocks();
+  const sheets = [];
+  let sheet = [];
+  const overflows = () => cvMeasure.scrollHeight > cvMeasure.clientHeight + 1;
+  cvMeasure.replaceChildren();
+  cvBlocks.forEach((block, index) => {
+    cvMeasure.append(block);
+    if (!overflows() || !sheet.length) { sheet.push(index); return; }
+    const carry = cvBlocks[sheet.at(-1)].matches('.cv-heading') && sheet.length > 1 ? [sheet.pop()] : [];
+    sheets.push(sheet);
+    sheet = [...carry, index];
+    cvMeasure.replaceChildren(...sheet.map(i => cvBlocks[i]));
+  });
+  if (sheet.length) sheets.push(sheet);
+  cvMeasure.replaceChildren();
+  return sheets;
+}
+
+const cvPerSpread = () => (cvSingle.matches ? 1 : 2);
+function layoutCv() {
+  if (activeView !== 'cv') return;
+  const key = `${cvBook.clientWidth}x${cvBook.clientHeight}x${cvPerSpread()}`;
+  if (key === cvLayoutKey) return;
+  // Keep the same writing in view across a change of size.
+  const firstBlock = cvSheets[cvSpread * cvPerSpread()]?.[0] ?? 0;
+  cvLayoutKey = key;
+  cvSheets = paginateCv();
+  const sheet = Math.max(0, cvSheets.findIndex(blocks => blocks.includes(firstBlock)));
+  cvSpread = Math.floor(sheet / cvPerSpread());
+  renderCvSpread();
+}
+
+function renderCvSpread() {
+  const per = cvPerSpread(), spreads = Math.max(1, Math.ceil(cvSheets.length / per));
+  cvSpread = Math.min(Math.max(0, cvSpread), spreads - 1);
+  cvPages.forEach((page, side) => {
+    const index = cvSpread * per + side, blocks = side < per ? cvSheets[index] ?? [] : [];
+    const flow = page.querySelector('.cv-flow');
+    flow.replaceChildren(...blocks.map(i => cvBlocks[i]));
+    // A single piece taller than the page scrolls rather than being cut off.
+    flow.classList.toggle('is-scrolling', flow.scrollHeight > flow.clientHeight + 1);
+    page.querySelector('.cv-folio').textContent = blocks.length ? `- ${index + 1} -` : '';
+  });
+  const pad = n => String(n).padStart(2, '0');
+  document.getElementById('cv-position').textContent = `${pad(cvSpread + 1)} / ${pad(spreads)}`;
+  document.getElementById('cv-previous').disabled = cvSpread === 0;
+  document.getElementById('cv-next').disabled = cvSpread >= spreads - 1;
+}
+
+const paperSound = kind => window.dispatchEvent(new CustomEvent('arcade:paper', { detail: { kind } }));
+
+function showCv() {
+  closeCv();
+  cvCovered = false;
+  cvSpread = 0;
+  // Showing the view starts the look down in the corridor behind.
+  setView('cv');
+  cvLayoutKey = '';
+  layoutCv();
+  document.fonts?.ready.then(() => { cvLayoutKey = ''; layoutCv(); });
+  cvBook.focus({ preventScroll: true });
+  if (!cvView.classList.contains('is-open')) cvOpenTimer = setTimeout(revealCv, CV_OPEN_FALLBACK_MS);
+  document.getElementById('view-announcement').textContent = 'CV notebook. Use the arrow keys to turn the pages.';
+}
+
+function revealCv() {
+  clearTimeout(cvOpenTimer);
+  if (activeView !== 'cv' || cvView.classList.contains('is-open')) return;
+  if (!cvCovered) { cvCovered = true; paperSound('open'); }
+  cvView.classList.add('is-open');
+}
+
+function closeCv() {
+  clearTimeout(cvOpenTimer);
+  clearTimeout(cvTurnTimer);
+  cvTurning = 0;
+  if (cvView.classList.contains('is-open')) paperSound('close');
+  cvView.classList.remove('is-open', 'is-turning');
+}
+
+function turnCv(direction) {
+  const next = cvSpread + direction, spreads = Math.ceil(cvSheets.length / cvPerSpread());
+  if (cvTurning || !cvView.classList.contains('is-open') || next < 0 || next >= spreads) return;
+  paperSound('turn');
+  // The writing lifts off with the leaf and the next page's comes down once it has turned.
+  cvTurning = direction;
+  cvView.classList.add('is-turning');
+  cvTurnTimer = setTimeout(finishCvTurn, CV_TURN_FALLBACK_MS);
+  window.dispatchEvent(new CustomEvent('arcade:book-turn', { detail: { dir: direction } }));
+}
+
+function finishCvTurn() {
+  clearTimeout(cvTurnTimer);
+  if (!cvTurning) return;
+  cvSpread += cvTurning;
+  cvTurning = 0;
+  renderCvSpread();
+  cvView.classList.remove('is-turning');
+}
+
+addEventListener('arcade:book', event => {
+  if (activeView !== 'cv') return;
+  const { state } = event.detail;
+  if (state === 'cover' && !cvCovered) { cvCovered = true; paperSound('open'); }
+  else if (state === 'open') revealCv();
+  else if (state === 'turned') finishCvTurn();
+});
+addEventListener('resize', layoutCv);
+
 function showMenu() {
   setView('menu');
   choose(selectedIndex, true);
@@ -658,7 +870,7 @@ items.forEach((item, index) => {
     choose(index);
     const section = item.dataset.section;
     window.dispatchEvent(new CustomEvent('arcademenu:select', { detail: { section } }));
-    ({ projects: showProjects, experience: showExperience, contact: showContact })[section]();
+    ({ projects: showProjects, experience: showExperience, contact: showContact, cv: showCv })[section]();
   });
   item.addEventListener('keydown', event => {
     const destinations = { ArrowUp: index - 1, ArrowLeft: index - 1,
@@ -675,6 +887,9 @@ document.getElementById('back-to-menu').addEventListener('click', showMenu);
 document.getElementById('back-to-projects').addEventListener('click', showProjects);
 document.getElementById('back-from-experience').addEventListener('click', showMenu);
 document.getElementById('back-from-contact').addEventListener('click', showMenu);
+document.getElementById('back-from-cv').addEventListener('click', showMenu);
+document.getElementById('cv-previous').addEventListener('click', () => turnCv(-1));
+document.getElementById('cv-next').addEventListener('click', () => turnCv(1));
 document.getElementById('previous-project').addEventListener('click', () => openProject(selectedProjectIndex - 1, false));
 document.getElementById('next-project').addEventListener('click', () => openProject(selectedProjectIndex + 1, false));
 document.addEventListener('keydown', event => {
@@ -684,5 +899,8 @@ document.addEventListener('keydown', event => {
   } else if (activeView === 'detail' && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
     event.preventDefault();
     openProject(selectedProjectIndex + (event.key === 'ArrowLeft' ? -1 : 1), false);
+  } else if (activeView === 'cv' && ['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(event.key)) {
+    event.preventDefault();
+    turnCv(['ArrowLeft', 'PageUp'].includes(event.key) ? -1 : 1);
   }
 });

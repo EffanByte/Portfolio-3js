@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/arcade-menu.css">
     <script src="/arcade-projects.js" defer></script>
     <script src="/arcade-experience.js" defer></script>
+    <script src="/arcade-cv.js" defer></script>
     <script src="/arcade-menu.js" defer></script>
     <script src="/arcade-horror.js" defer></script>
   </head>
@@ -33,6 +34,7 @@
             <button class="terminal-key" type="button" data-section="projects">Projects</button>
             <button class="terminal-key" type="button" data-section="experience">Experience</button>
             <button class="terminal-key" type="button" data-section="contact">Contact</button>
+            <button class="terminal-key" type="button" data-section="cv">CV</button>
           </nav>
           <div class="osd osd-bottom" aria-hidden="true">
             <span class="osd-hint">&uarr;&darr; SELECT&nbsp;&nbsp;ENTER PLAY</span>
@@ -112,6 +114,29 @@
                 <span class="contact-label" data-copied="Copied!">effanbyte@<wbr>gmail.com</span>
               </button>
             </nav>
+          </div>
+        </section>
+        <section class="cv-panel" id="cv-view" aria-labelledby="cv-title" hidden>
+          <div class="view-toolbar cv-toolbar">
+            <button class="back-button" id="back-from-cv" type="button"><span class="icon" style="--icon: url('/arcade-assets/chevron-left.svg')" aria-hidden="true"></span>Menu</button>
+            <span class="view-location">CASE FILE / CV</span>
+          </div>
+          <h2 id="cv-title" class="sr-only">Curriculum vitae</h2>
+          <div class="cv-stage">
+            <!-- The paper is drawn by the corridor behind; only the writing is here. -->
+            <div class="cv-book" id="cv-book" tabindex="-1" aria-label="CV notebook">
+              <article class="cv-page cv-page-left" id="cv-page-left"><div class="cv-flow"></div><p class="cv-folio" aria-hidden="true"></p></article>
+              <article class="cv-page cv-page-right" id="cv-page-right"><div class="cv-flow"></div><p class="cv-folio" aria-hidden="true"></p></article>
+              <div class="cv-page cv-page-left cv-measure" id="cv-measure" aria-hidden="true"><div class="cv-flow"></div></div>
+            </div>
+          </div>
+          <div class="cv-bar">
+            <div class="step-controls">
+              <button class="step-button" id="cv-previous" type="button" aria-label="Previous page"><span class="icon" style="--icon: url('/arcade-assets/chevron-left.svg')" aria-hidden="true"></span></button>
+              <span class="project-position" id="cv-position">01 / 01</span>
+              <button class="step-button" id="cv-next" type="button" aria-label="Next page"><span class="icon" style="--icon: url('/arcade-assets/chevron-right.svg')" aria-hidden="true"></span></button>
+            </div>
+            <a class="project-play cv-pdf" id="cv-pdf" href="/cv/Effan-Shakeel-CV.pdf" target="_blank" rel="noopener noreferrer" aria-label="Open the full CV as a PDF (opens in a new tab)">Open full CV</a>
           </div>
         </section>
         <p class="sr-only" id="view-announcement" aria-live="polite" aria-atomic="true"></p>
