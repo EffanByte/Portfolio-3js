@@ -21,6 +21,7 @@ const arcadeProjects = [
     // The GIF is already at the portrait frame's size and runs everywhere, unlike WebM autoplay.
     detailPreview: 'gif',
     category: 'Arcade game',
+    link: { url: 'https://effanbyte.itch.io/starship-sling', label: 'Play it on itch.io' },
     summary: 'A physics-driven space game built around slingshot puzzles.',
     paragraphs: [
       'Implemented slingshot gameplay and physics-based puzzles, with animations and object spawning to bring each encounter to life.',
