@@ -351,6 +351,7 @@ function carouselFrame(now) {
 
 function syncCarousel(active) {
   cancelAnimationFrame(carousel.raf);
+  if (!projectCards.length) return;
   if (!active) { closeCarouselItem(); return; }
   carousel.last = performance.now();
   carousel.raf = requestAnimationFrame(carouselFrame);
@@ -424,17 +425,151 @@ function chooseProject(index, moveFocus = false) {
 }
 
 function showProjects() {
-  buildProjectCards();
+  buildProjectList();
+  closeProjectList();
   setView('projects');
-  measureCarousel();
-  // Arrive with the current tape at the middle of the rim, closed.
-  seekCarousel(selectedProjectIndex, true);
-  carousel.quiet = true;
-  chooseProject(selectedProjectIndex, true);
-  carousel.quiet = false;
-  layoutCarousel(0);
+  quietProjectFocus = true;
+  projectListRows[0].focus({ preventScroll: true });
+  quietProjectFocus = false;
   document.getElementById('view-announcement').textContent = 'Projects. Choose a project to read its story.';
 }
+
+const narrowProjects = matchMedia('(max-width: 480px)');
+const projectListRows = [];
+let activeProjectList = null;
+let projectListCloseTimer = 0;
+let quietProjectFocus = false;
+
+function buildProjectList() {
+  if (projectListRows.length) return;
+  const items = arcadeProjects.map((project, index) => {
+    const item = document.createElement('li');
+    item.className = 'experience-item';
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'experience-row project-row';
+    row.dataset.index = index;
+    row.setAttribute('aria-expanded', 'false');
+    row.setAttribute('aria-controls', 'project-list-detail');
+
+    const logo = document.createElement('img');
+    logo.className = 'project-list-logo';
+    logo.src = projectStillUrl(project);
+    logo.alt = '';
+    const text = document.createElement('span');
+    text.className = 'experience-text';
+    const title = document.createElement('span');
+    title.className = 'experience-organization';
+    title.textContent = project.title;
+    const category = document.createElement('span');
+    category.className = 'experience-role';
+    category.textContent = project.category;
+    text.append(title, category);
+    row.append(logo, text);
+
+    row.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') openProjectList(row); });
+    row.addEventListener('focus', () => { if (!quietProjectFocus) openProjectList(row); });
+    row.addEventListener('click', () => openProjectList(row));
+    row.addEventListener('keydown', event => {
+      const destinations = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: arcadeProjects.length - 1 };
+      if (!Object.hasOwn(destinations, event.key)) return;
+      event.preventDefault();
+      const next = (destinations[event.key] + projectListRows.length) % projectListRows.length;
+      projectListRows[next].focus();
+    });
+    item.appendChild(row);
+    projectListRows.push(row);
+    return item;
+  });
+  document.getElementById('project-list').replaceChildren(...items);
+}
+
+function openProjectList(row) {
+  clearTimeout(projectListCloseTimer);
+  if (row === activeProjectList) return;
+  const wasOpen = !document.getElementById('project-list-detail').hidden;
+  deactivateProjectListRow();
+  activeProjectList = row;
+  row.classList.add('is-active');
+  row.setAttribute('aria-expanded', 'true');
+
+  const index = Number(row.dataset.index);
+  const project = arcadeProjects[index];
+  const pad = n => String(n).padStart(2, '0');
+  document.getElementById('project-list-category').textContent = project.category;
+  document.getElementById('project-list-file').textContent = 'FILE ' + pad(index + 1) + '/' + pad(arcadeProjects.length);
+  document.getElementById('project-list-title').textContent = project.title;
+  const image = document.getElementById('project-list-image');
+  image.src = projectStillUrl(project);
+  image.alt = `${project.title} project preview`;
+  document.getElementById('project-list-summary').textContent = project.summary;
+  document.getElementById('project-list-story').replaceChildren(...project.paragraphs.map(text => {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = text;
+    return paragraph;
+  }));
+  const play = document.getElementById('project-list-play');
+  play.hidden = !project.link;
+  if (project.link) {
+    play.href = project.link.url;
+    play.textContent = project.link.label;
+  } else play.removeAttribute('href');
+
+  const detail = document.getElementById('project-list-detail');
+  detail.hidden = false;
+  projectsView.classList.add('has-detail');
+  placeProjectListDetail();
+  detail.classList.remove('is-opening', 'is-switching');
+  void detail.offsetWidth;
+  detail.classList.add(wasOpen ? 'is-switching' : 'is-opening');
+}
+
+function deactivateProjectListRow() {
+  if (!activeProjectList) return;
+  activeProjectList.classList.remove('is-active');
+  activeProjectList.setAttribute('aria-expanded', 'false');
+}
+
+function closeProjectList() {
+  clearTimeout(projectListCloseTimer);
+  deactivateProjectListRow();
+  activeProjectList = null;
+  document.getElementById('project-list-detail').hidden = true;
+  projectsView.classList.remove('has-detail');
+}
+
+function placeProjectListDetail() {
+  if (!activeProjectList) return;
+  const detail = document.getElementById('project-list-detail');
+  if (narrowProjects.matches) {
+    activeProjectList.parentElement.appendChild(detail);
+    detail.style.top = '';
+    return;
+  }
+  if (detail.parentElement !== projectsView) projectsView.insertBefore(detail, projectsView.querySelector('.project-sidebar').nextSibling);
+  const view = projectsView.getBoundingClientRect();
+  const row = activeProjectList.getBoundingClientRect();
+  const height = detail.offsetHeight;
+  const top = Math.max(12, Math.min(row.top - view.top - 6, view.height - height - 12));
+  detail.style.top = top + 'px';
+  detail.style.setProperty('--link-y', (row.top - view.top + row.height / 2 - top) + 'px');
+}
+
+const leavingProjects = event => {
+  if (event.pointerType !== 'mouse') return;
+  const to = event.relatedTarget;
+  if (to && (projectsView.querySelector('.project-sidebar').contains(to) || document.getElementById('project-list-detail').contains(to))) return;
+  projectListCloseTimer = setTimeout(closeProjectList, 220);
+};
+projectsView.querySelector('.project-sidebar').addEventListener('pointerleave', leavingProjects);
+document.getElementById('project-list-detail').addEventListener('pointerleave', leavingProjects);
+document.getElementById('project-list-detail').addEventListener('pointerenter', () => clearTimeout(projectListCloseTimer));
+projectsView.querySelector('.project-sidebar').addEventListener('focusout', event => {
+  if (event.relatedTarget && !projectsView.contains(event.relatedTarget)) closeProjectList();
+});
+document.getElementById('project-list').addEventListener('scroll', placeProjectListDetail, { passive: true });
+addEventListener('resize', placeProjectListDetail);
+narrowProjects.addEventListener('change', placeProjectListDetail);
 
 const experienceView = document.getElementById('experience-view');
 const experienceDetail = document.getElementById('experience-detail');

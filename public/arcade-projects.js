@@ -98,5 +98,18 @@ const arcadeProjects = [
       'Designed the UI and wrote its CSS, then brought the art and recorded audio into the game. Made with a team of four.',
       'Artwork and preview images by Aiden J., the team’s lead artist and designer.'
     ]
+  },
+  {
+    id: 'night-time-deliveries',
+    title: 'Night Time Deliveries',
+    file: 'Night Time Deliveries.gif',
+    detailPreview: 'gif',
+    category: 'Puzzle adventure',
+    link: { url: 'https://nezhahah.itch.io/night-time-deliveries', label: 'Play it on itch.io' },
+    summary: 'Help Holly deliver last-minute Christmas gifts through exploration and puzzles.',
+    paragraphs: [
+      'A cozy nighttime adventure made for Cozy Winter Jam 2026, combining exploration, puzzles, dialogue and lantern-based light mechanics.',
+      'Contributed to the Unity programming for the short HTML5 puzzle and visual novel experience.'
+    ]
   }
 ];

@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Effan's Portfolio</title>
+    <link rel="icon" href="/cabinet.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/arcade-menu.css">
     <script src="/arcade-projects.js" defer></script>
     <script src="/arcade-experience.js" defer></script>
@@ -42,14 +43,24 @@
           </div>
         </section>
         <section class="projects-panel" id="projects-view" aria-labelledby="projects-title" hidden>
-          <div class="projects-toolbar">
-            <button class="back-button" id="back-to-menu" type="button"><span class="icon" style="--icon: url('/arcade-assets/chevron-left.svg')" aria-hidden="true"></span>Menu</button>
-            <span class="view-location">PROJECTS</span>
+          <aside class="experience-sidebar project-sidebar">
+            <div class="view-toolbar">
+              <button class="back-button" id="back-to-menu" type="button"><span class="icon" style="--icon: url('/arcade-assets/chevron-left.svg')" aria-hidden="true"></span>Menu</button>
+              <span class="view-location">PROJECTS</span>
+            </div>
+            <h2 id="projects-title" class="switch-heading">Selected projects</h2>
+            <ul class="experience-list project-list" id="project-list" aria-labelledby="projects-title"></ul>
+          </aside>
+          <div class="experience-detail project-list-detail" id="project-list-detail" hidden>
+            <p class="detail-meta"><span class="rec-dot" aria-hidden="true"></span><span id="project-list-category"></span><span class="detail-file" id="project-list-file" aria-hidden="true"></span></p>
+            <h3 class="project-list-detail-title" id="project-list-title"></h3>
+            <figure class="project-list-preview"><img id="project-list-image" alt=""></figure>
+            <p class="project-list-detail-summary" id="project-list-summary"></p>
+            <div class="project-list-detail-story" id="project-list-story"></div>
+            <a class="project-play" id="project-list-play" target="_blank" rel="noopener noreferrer" hidden></a>
           </div>
-          <div class="project-oval" aria-hidden="true"></div>
-          <h2 id="projects-title" class="sr-only">Projects</h2>
-          <div class="project-carousel" id="project-carousel" role="group" aria-label="Projects"></div>
-          <p class="osd projects-hint" aria-hidden="true"><span class="hint-pointer">Hover a tape &middot; scroll to spin</span><span class="hint-touch">Tap a tape &middot; swipe to spin</span></p>
+          <div class="osd experience-osd" aria-hidden="true"><span>TAPE 01</span><span>CH 12&nbsp;&nbsp;SP</span></div>
+          <p class="osd experience-hint" aria-hidden="true">Hover a project to inspect it</p>
         </section>
         <section class="project-panel" id="project-detail-view" aria-labelledby="project-title" hidden>
           <div class="view-toolbar">

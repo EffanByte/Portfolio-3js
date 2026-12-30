@@ -1,4 +1,7 @@
+import { inject } from '@vercel/analytics';
 import { showPortfolioFallback } from './fallback.js';
+
+inject();
 
 // If WebGL or the 3D bundle fails, offer the portfolio itself as a plain page.
 const status = document.querySelector('#scene-status');
