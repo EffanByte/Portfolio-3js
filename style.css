@@ -2,6 +2,35 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 /* Pinch zoom stays; a one-finger drag reaches the page, to work the joystick. */
 #c { display: block; width: 100%; height: 100%; touch-action: pinch-zoom; }
 [hidden] { display: none !important; }
+.entrance-panel {
+  position: fixed; z-index: 2; left: 48px; top: 50%; width: min(310px, calc(100vw - 96px));
+  transform: translateY(-50%); padding: 18px 20px;
+  border-left: 2px solid #b36a37; background: rgba(3, 7, 5, .88);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .42); backdrop-filter: blur(8px);
+  font-family: system-ui, sans-serif;
+}
+.entrance-name { margin: 0; color: #e5f5e8; font-size: 20px; font-weight: 700; line-height: 1.2; }
+.entrance-name span { color: #b36a37; }
+.entrance-focus { margin: 8px 0 0; color: #9fb2a6; font-size: 14px; line-height: 1.45; }
+.entrance-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.entrance-action {
+  min-height: 44px; padding: 0 14px; border: 1px solid #667d71; background: #0b1510;
+  color: #dce9e1; font: 600 12px/1 system-ui, sans-serif; letter-spacing: .04em;
+  cursor: pointer; text-transform: uppercase;
+}
+.entrance-action:hover, .entrance-action:focus-visible { border-color: #e3a25f; color: #ffd39a; }
+.entrance-action:focus-visible { outline: 2px solid #e3a25f; outline-offset: 3px; }
+.entrance-projects { background: #6f321e; border-color: #c76d37; }
+@media (max-width: 760px) {
+  .entrance-panel {
+    left: 14px; right: 14px; top: auto; bottom: 14px; width: auto;
+    transform: none; padding: 12px 14px; border-left: 0; border-top: 2px solid #b36a37;
+  }
+  .entrance-name { font-size: 16px; }
+  .entrance-focus { margin-top: 4px; font-size: 12px; }
+  .entrance-actions { margin-top: 10px; }
+  .entrance-action { flex: 1; min-width: 0; }
+}
 #enter-arcade { position: fixed; z-index: 2; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 #enter-arcade:focus-visible { outline: 1px solid #83a793; outline-offset: 8px; }
 #insert-coin { position: fixed; z-index: 3; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }

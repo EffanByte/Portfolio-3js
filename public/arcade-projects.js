@@ -8,6 +8,10 @@ const arcadeProjects = [
     title: 'Water Renderer',
     file: 'Water Renderer.gif',
     category: 'Graphics experiment',
+    links: [
+      { label: 'GitHub', url: 'https://github.com/EffanByte/Water-Generator' },
+      { label: 'Demo', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7302025719201558528/' }
+    ],
     summary: 'Procedural waves brought to life with surface lighting.',
     paragraphs: [
       'Implemented procedural water movement with layered sine waves and calculated surface normals for lighting.',
@@ -33,6 +37,10 @@ const arcadeProjects = [
     title: 'Adaptive Enemy Framework',
     file: 'Reinforcement Learning Trained AI Agent.gif',
     category: 'Game AI research',
+    links: [
+      { label: 'GitHub', url: 'https://github.com/EffanByte/FYP-Paper-Ready' },
+      { label: 'Demo', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7477351551519551489/' }
+    ],
     summary: 'A Unity enemy AI pipeline combining learned and style-conditioned behaviour.',
     paragraphs: [
       'Researched reinforcement and imitation learning, then implemented a Unity-integrated AI pipeline with enemy state machines, controllers and attack execution. Integrated ML-Agents observations, actions, rewards and episode handling.',
@@ -79,6 +87,7 @@ const arcadeProjects = [
     file: 'Coffee.gif',
     detailPreview: 'gif',
     category: 'Multiplayer game',
+    links: [{ label: 'GitHub', url: 'https://github.com/EffanByte/Coffee-Cataclysm' }],
     summary: 'A cooperative coffee-shop adventure with networked gameplay and a procedural forest.',
     paragraphs: [
       'Implemented multiplayer sessions for up to four players, synchronizing player and gameplay state. Built networked held-item interactions, coffee preparation, customer orders, and RPC-based gameplay actions.',

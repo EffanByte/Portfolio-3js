@@ -57,7 +57,7 @@
             <figure class="project-list-preview"><img id="project-list-image" alt=""></figure>
             <p class="project-list-detail-summary" id="project-list-summary"></p>
             <div class="project-list-detail-story" id="project-list-story"></div>
-            <a class="project-play" id="project-list-play" target="_blank" rel="noopener noreferrer" hidden></a>
+            <div class="project-links" id="project-list-links"></div>
           </div>
           <div class="osd experience-osd" aria-hidden="true"><span>TAPE 01</span><span>CH 12&nbsp;&nbsp;SP</span></div>
           <p class="osd experience-hint" aria-hidden="true">Hover a project to inspect it</p>
@@ -81,7 +81,7 @@
                 <p class="eyebrow" id="project-category"></p>
                 <h2 id="project-title" tabindex="-1"></h2>
                 <p class="project-summary" id="project-summary"></p>
-                <a class="project-play" id="project-play" target="_blank" rel="noopener noreferrer" hidden></a>
+                <div class="project-links" id="project-links"></div>
               </div>
             </div>
             <div class="project-story" id="project-story"></div>
@@ -120,10 +120,16 @@
                 <span class="contact-icon icon" style="--icon: url('/arcade-assets/github-pixel.svg')" aria-hidden="true"></span>
                 <span class="contact-label">EffanByte</span>
               </a>
-              <button class="contact-link contact-email" type="button" data-copy="effanbyte@gmail.com" aria-label="Copy email address effanbyte@gmail.com">
-                <span class="contact-icon icon" style="--icon: url('/arcade-assets/gmail-pixel.svg')" aria-hidden="true"></span>
-                <span class="contact-label" data-copied="Copied!">effanbyte@<wbr>gmail.com</span>
-              </button>
+              <div class="contact-email-tile">
+                <a class="contact-link contact-email" href="mailto:effanbyte@gmail.com" aria-label="Email Effan Shakeel">
+                  <span class="contact-icon icon" style="--icon: url('/arcade-assets/gmail-pixel.svg')" aria-hidden="true"></span>
+                  <span class="contact-label">Email me</span>
+                </a>
+                <button class="contact-link contact-copy" type="button" data-copy="effanbyte@gmail.com" aria-label="Copy email address effanbyte@gmail.com">
+                  <span class="contact-icon icon" style="--icon: url('/arcade-assets/gmail-pixel.svg')" aria-hidden="true"></span>
+                  <span class="contact-label" data-copied="Copied!">Copy address</span>
+                </button>
+              </div>
             </nav>
           </div>
         </section>

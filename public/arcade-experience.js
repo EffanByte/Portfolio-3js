@@ -17,7 +17,7 @@ const arcadeExperiences = [
     organization: 'AstroApe Studios',
     logo: '/experience-logos/astroape.png',
     role: 'Unity Developer',
-    dates: 'Aug 2025–Aug 2026',
+    dates: 'Aug 2025–Present',
     description: 'Created C# combat, enemy AI, items, inventory, progression, and UI systems, alongside procedural maps and tower-defense gameplay.'
   },
   {

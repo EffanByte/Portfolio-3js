@@ -12,6 +12,9 @@ import { surfaceTransform } from './surfaceTransform.js';
 
 const canvas = document.querySelector('#c');
 const enterButton = document.querySelector('#enter-arcade');
+const entranceEnter = document.querySelector('#entrance-enter');
+const entranceProjects = document.querySelector('#entrance-projects');
+const entrancePanel = document.querySelector('#entrance-panel');
 const exitButton = document.querySelector('#exit-arcade');
 const coinButton = document.querySelector('#insert-coin');
 const status = document.querySelector('#scene-status');
@@ -37,6 +40,8 @@ let screenLoaded = false;
 let frame = 0;
 let transition = null;
 let opened = false;
+let pendingDestination = null;
+let fullPhoneDetail = false;
 let opening = null;
 let screenSurface = null;
 let finishOpening = null;
@@ -678,6 +683,18 @@ function drawIdleScreen() {
 // The 610 x 530 page sits over the display's four projected corners.
 const screenCorners = [[-0.305, 0.265], [0.305, 0.265], [-0.305, -0.265], [0.305, -0.265]].map(([x, y]) => new THREE.Vector3(x, y, 0));
 function positionPortfolioScreen() {
+  if (fullPhoneDetail) {
+    screenSurface.style.width = `${innerWidth}px`;
+    screenSurface.style.height = `${innerHeight}px`;
+    screenSurface.style.left = '0';
+    screenSurface.style.top = '0';
+    screenSurface.style.transform = 'none';
+    screenSurface.style.opacity = '';
+    if (screenSurface.style.visibility === 'hidden') screenSurface.style.visibility = 'visible';
+    return;
+  }
+  screenSurface.style.width = '610px';
+  screenSurface.style.height = '530px';
   const transform = surfaceTransform(screen, screenCorners, 610, 530, camera);
   // A corner behind the camera cannot be mapped; the screen is out of view then anyway.
   if (!transform) {
@@ -726,6 +743,8 @@ function createPortfolioScreen() {
       iframe.contentWindow.addEventListener('arcade:view', event => {
         const view = event.detail.view;
         if (view === screenView) return;
+        fullPhoneDetail = view === 'detail' && innerWidth <= 480;
+        requestRender();
         const from = roomOfView(screenView), to = roomOfView(view);
         screenView = view;
         lightSound.playScreen(view === 'menu' ? 'close' : 'open');
@@ -733,6 +752,10 @@ function createPortfolioScreen() {
           lightSound.playWalk(to ? 'enter' : 'leave', to || from);
           lightSound.setRoom(to);
         }
+      });
+      iframe.contentWindow.addEventListener('resize', () => {
+        fullPhoneDetail = iframe.contentDocument.body.dataset.view === 'detail' && innerWidth <= 480;
+        requestRender();
       });
       // The CV notebook in the corridor: its cover, and its pages turning.
       iframe.contentWindow.addEventListener('arcade:paper', event => lightSound.playPaper(event.detail.kind));
@@ -1000,16 +1023,17 @@ function insertCoin(start = false) {
       clearTimeout(startTimer);
       startTimer = setTimeout(() => {
         startOnLanding = false;
-        openPortfolio();
+        openPortfolio(pendingDestination);
       }, instant ? 0 : 320);
     }
   }, instant);
 }
 
 // Clicking the cabinet: start on a credit, or drop a coin in first.
-function startGame() {
+function startGame(destination = null) {
   if (!cabinet || opened || startOnLanding) return;
-  if (credits > 0 && !coinsInFlight) { openPortfolio(); return; }
+  pendingDestination = destination;
+  if (credits > 0 && !coinsInFlight) { openPortfolio(destination); return; }
   // The screen loads while the coin drops, so the coin costs no waiting.
   void createPortfolioScreen();
   if (coinsInFlight) startOnLanding = true;
@@ -1021,8 +1045,10 @@ function showCredits(iframe, count) {
   if (label?.nodeType === Node.TEXT_NODE) label.textContent = `${count} CREDIT${count === 1 ? '' : 'S'}`;
 }
 
-async function openPortfolio() {
+async function openPortfolio(destination = null) {
   if (!cabinet || opened) return;
+  const destinationToOpen = destination ?? pendingDestination;
+  pendingDestination = null;
   opened = true;
   // The status bar shows the credits there were when the game started.
   const playing = Math.max(1, credits);
@@ -1048,7 +1074,15 @@ async function openPortfolio() {
   const ready = createPortfolioScreen();
   resumeScreen();
   const iframe = await ready;
-  if (opened) showCredits(iframe, playing);
+  if (opened) {
+    showCredits(iframe, playing);
+    if (destinationToOpen) {
+      try {
+        const event = new iframe.contentWindow.CustomEvent('arcade:open-section', { detail: { section: destinationToOpen } });
+        iframe.contentWindow?.dispatchEvent(event);
+      } catch {}
+    }
+  }
 }
 
 // Let a screen that was loaded ahead of time start moving.
@@ -1114,7 +1148,9 @@ function schedulePortfolioPreload() {
 }
 enterButton.addEventListener('pointerenter', preloadPortfolio);
 enterButton.addEventListener('focus', preloadPortfolio);
-enterButton.addEventListener('click', startGame);
+enterButton.addEventListener('click', () => startGame());
+entranceEnter.addEventListener('click', () => startGame());
+entranceProjects.addEventListener('click', () => startGame('projects'));
 coinButton.addEventListener('click', () => insertCoin());
 coinButton.addEventListener('pointerenter', () => coinSlot?.hover(true));
 coinButton.addEventListener('pointerleave', () => coinSlot?.hover(false));
@@ -1179,6 +1215,7 @@ new GLTFLoader().load('/arcade-machine/Arcade_Machine.glb', gltf => {
   placeNightWindow();
   updateLookLimits();
   canvas.setAttribute('aria-label', "An illuminated arcade cabinet with an amber EFFAN'S PORTFOLIO neon sign, a CLICK HERE TO START prompt and a lit coin slot");
+  entrancePanel.hidden = false;
   updateSoundButton();
   soundButton.hidden = false;
   requestRender();
