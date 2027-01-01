@@ -37,6 +37,7 @@ let screenLoaded = false;
 let frame = 0;
 let transition = null;
 let opened = false;
+let fullPhoneDetail = false;
 let opening = null;
 let screenSurface = null;
 let finishOpening = null;
@@ -678,6 +679,18 @@ function drawIdleScreen() {
 // The 610 x 530 page sits over the display's four projected corners.
 const screenCorners = [[-0.305, 0.265], [0.305, 0.265], [-0.305, -0.265], [0.305, -0.265]].map(([x, y]) => new THREE.Vector3(x, y, 0));
 function positionPortfolioScreen() {
+  if (fullPhoneDetail) {
+    screenSurface.style.width = `${innerWidth}px`;
+    screenSurface.style.height = `${innerHeight}px`;
+    screenSurface.style.left = '0';
+    screenSurface.style.top = '0';
+    screenSurface.style.transform = 'none';
+    screenSurface.style.opacity = '';
+    if (screenSurface.style.visibility === 'hidden') screenSurface.style.visibility = 'visible';
+    return;
+  }
+  screenSurface.style.width = '610px';
+  screenSurface.style.height = '530px';
   const transform = surfaceTransform(screen, screenCorners, 610, 530, camera);
   // A corner behind the camera cannot be mapped; the screen is out of view then anyway.
   if (!transform) {
@@ -726,6 +739,8 @@ function createPortfolioScreen() {
       iframe.contentWindow.addEventListener('arcade:view', event => {
         const view = event.detail.view;
         if (view === screenView) return;
+        fullPhoneDetail = view === 'detail' && innerWidth <= 480;
+        requestRender();
         const from = roomOfView(screenView), to = roomOfView(view);
         screenView = view;
         lightSound.playScreen(view === 'menu' ? 'close' : 'open');
@@ -733,6 +748,10 @@ function createPortfolioScreen() {
           lightSound.playWalk(to ? 'enter' : 'leave', to || from);
           lightSound.setRoom(to);
         }
+      });
+      iframe.contentWindow.addEventListener('resize', () => {
+        fullPhoneDetail = iframe.contentDocument.body.dataset.view === 'detail' && innerWidth <= 480;
+        requestRender();
       });
       // The CV notebook in the corridor: its cover, and its pages turning.
       iframe.contentWindow.addEventListener('arcade:paper', event => lightSound.playPaper(event.detail.kind));

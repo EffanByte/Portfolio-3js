@@ -245,6 +245,8 @@ body[data-view="projects"] main { position: absolute; inset: 0; padding: 0; }
 }
 .project-list-detail-story p { margin: 0 0 8px; }
 .project-list-detail-story p:last-child { margin-bottom: 0; }
+.project-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.project-links .project-play { margin-top: 0; }
 /* Sized and placed by measureCarousel() so the cards and the rim share one ellipse. */
 .project-oval {
   position: absolute; border-radius: 50%;
@@ -653,10 +655,12 @@ body[data-view="cv"] main { position: absolute; inset: 0; padding: 0; }
   .project-card-title { font-size: 14px; }
   .project-card-summary { font-size: 12px; }
   .project-card-story { font-size: 11px; }
-  .project-detail-scroll { padding: 12px; }
+  .project-detail-scroll { padding: 18px; }
   .project-detail-overview { grid-template-columns: 1fr; gap: 16px; }
   .project-detail-preview { height: 190px; }
-  .project-detail-heading h2 { font-size: 26px; }
+  .project-detail-heading h2 { font-size: 30px; }
+  .project-summary { font-size: 17px; line-height: 1.35; }
+  .project-story { font-size: 17px; line-height: 1.45; }
   #project-detail-view[data-project="starship-sling"] .project-detail-scroll { display: block; }
   #project-detail-view[data-project="starship-sling"] .project-detail-overview { display: grid; }
   #project-detail-view[data-project="starship-sling"] .project-detail-preview { grid-column: auto; grid-row: auto; width: min(100%, 150px); justify-self: center; }

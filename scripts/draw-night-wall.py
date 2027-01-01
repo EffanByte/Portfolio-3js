@@ -61,6 +61,7 @@ fissure([(94,34),(83,32),(77,24),(68,23),(64,19)],1)
 fissure([(80,65),(86,68),(90,67),(99,77),(107,77),(114,84)],1)
 fissure([(65,108),(57,110),(54,117),(48,119)],1)
 fissure([(210,141),(203,146),(201,152),(194,153),(184,163),(182,172)],1)
+# idek what fissure means I should stop asking Claude to make my websites for me but meh they're all products anyway so it doesn't matter
 
 # Painted lower wall breaks into long chips above the skirting.
 poly(2,(0,147),(212,158),(212,230),(0,224))

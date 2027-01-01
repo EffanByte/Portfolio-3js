@@ -14,10 +14,12 @@ const views = {
 
 function setView(name) {
   if (activeView === 'cv' && name !== 'cv') closeCv();
+  if (activeView === 'projects' && name !== 'projects') closeProjectList();
   activeView = name;
   Object.entries(views).forEach(([viewName, element]) => {
     element.hidden = viewName !== name;
   });
+
   document.body.dataset.view = name;
   window.dispatchEvent(new CustomEvent('arcade:view', { detail: { view: name } }));
   syncCarousel(name === 'projects');
@@ -34,6 +36,7 @@ function updatePreviewPlayback() {
     if (visible && activeView === 'projects') playGif(image, arcadeProjects[index]);
     else showStill(image, arcadeProjects[index]);
   });
+  updateProjectListPreview(visible && activeView === 'projects');
   const video = document.getElementById('project-video');
   const gif = document.getElementById('project-gif');
   const project = arcadeProjects[selectedProjectIndex];
@@ -218,6 +221,7 @@ function buildProjectCards() {
 }
 
 function measureCarousel() {
+  if (!projectCards.length) return;
   const W = projectsView.clientWidth, H = projectsView.clientHeight;
   if (!W || !H) return;
   const thumbW = Math.round(Math.min(112, Math.max(W < 520 ? 72 : 84, W * .15)));
@@ -426,15 +430,17 @@ function chooseProject(index, moveFocus = false) {
 
 function showProjects() {
   buildProjectList();
-  closeProjectList();
   setView('projects');
+  const adaptive = projectListRows.find(row => arcadeProjects[Number(row.dataset.index)].id === 'reinforcement-learning-agent');
+  if (adaptive) openProjectList(adaptive);
   quietProjectFocus = true;
-  projectListRows[0].focus({ preventScroll: true });
+  adaptive?.focus({ preventScroll: true });
   quietProjectFocus = false;
   document.getElementById('view-announcement').textContent = 'Projects. Choose a project to read its story.';
 }
 
 const narrowProjects = matchMedia('(max-width: 480px)');
+const projectListImage = document.getElementById('project-list-image');
 const projectListRows = [];
 let activeProjectList = null;
 let projectListCloseTimer = 0;
@@ -442,13 +448,19 @@ let quietProjectFocus = false;
 
 function buildProjectList() {
   if (projectListRows.length) return;
-  const items = arcadeProjects.map((project, index) => {
+  const featuredIds = ['reinforcement-learning-agent', 'coffee-cataclysm', 'water-renderer'];
+  const orderedProjects = [...arcadeProjects].sort((a, b) => {
+    const ai = featuredIds.indexOf(a.id), bi = featuredIds.indexOf(b.id);
+    if (ai >= 0 || bi >= 0) return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    return arcadeProjects.indexOf(a) - arcadeProjects.indexOf(b);
+  });
+  const items = orderedProjects.map((project, index) => {
     const item = document.createElement('li');
     item.className = 'experience-item';
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'experience-row project-row';
-    row.dataset.index = index;
+    row.dataset.index = arcadeProjects.indexOf(project);
     row.setAttribute('aria-expanded', 'false');
     row.setAttribute('aria-controls', 'project-list-detail');
 
@@ -469,7 +481,10 @@ function buildProjectList() {
 
     row.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') openProjectList(row); });
     row.addEventListener('focus', () => { if (!quietProjectFocus) openProjectList(row); });
-    row.addEventListener('click', () => openProjectList(row));
+    row.addEventListener('click', () => {
+      if (narrowProjects.matches) openProject(Number(row.dataset.index));
+      else openProjectList(row);
+    });
     row.addEventListener('keydown', event => {
       const destinations = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: arcadeProjects.length - 1 };
       if (!Object.hasOwn(destinations, event.key)) return;
@@ -499,29 +514,31 @@ function openProjectList(row) {
   document.getElementById('project-list-category').textContent = project.category;
   document.getElementById('project-list-file').textContent = 'FILE ' + pad(index + 1) + '/' + pad(arcadeProjects.length);
   document.getElementById('project-list-title').textContent = project.title;
-  const image = document.getElementById('project-list-image');
-  image.src = projectStillUrl(project);
-  image.alt = `${project.title} project preview`;
+  showStill(projectListImage, project);
+  projectListImage.alt = `${project.title} project preview`;
   document.getElementById('project-list-summary').textContent = project.summary;
   document.getElementById('project-list-story').replaceChildren(...project.paragraphs.map(text => {
     const paragraph = document.createElement('p');
     paragraph.textContent = text;
     return paragraph;
   }));
-  const play = document.getElementById('project-list-play');
-  play.hidden = !project.link;
-  if (project.link) {
-    play.href = project.link.url;
-    play.textContent = project.link.label;
-  } else play.removeAttribute('href');
+  renderProjectLinks(project, document.getElementById('project-list-links'));
 
   const detail = document.getElementById('project-list-detail');
   detail.hidden = false;
+  updateProjectListPreview(!document.hidden && activeView === 'projects');
   projectsView.classList.add('has-detail');
   placeProjectListDetail();
   detail.classList.remove('is-opening', 'is-switching');
   void detail.offsetWidth;
   detail.classList.add(wasOpen ? 'is-switching' : 'is-opening');
+}
+
+function updateProjectListPreview(play) {
+  if (!activeProjectList || previewsStopped) return;
+  const project = arcadeProjects[Number(activeProjectList.dataset.index)];
+  if (play) playGif(projectListImage, project, true);
+  else showStill(projectListImage, project);
 }
 
 function deactivateProjectListRow() {
@@ -532,6 +549,7 @@ function deactivateProjectListRow() {
 
 function closeProjectList() {
   clearTimeout(projectListCloseTimer);
+  updateProjectListPreview(false);
   deactivateProjectListRow();
   activeProjectList = null;
   document.getElementById('project-list-detail').hidden = true;
@@ -1035,13 +1053,7 @@ function openProject(index, moveFocus = true) {
   document.getElementById('project-title').textContent = project.title;
   document.getElementById('project-category').textContent = project.category;
   document.getElementById('project-summary').textContent = project.summary;
-  const play = document.getElementById('project-play');
-  play.hidden = !project.link;
-  if (project.link) {
-    play.href = project.link.url;
-    play.textContent = project.link.label;
-    play.setAttribute('aria-label', `${project.link.label} (opens in a new tab)`);
-  } else play.removeAttribute('href');
+  renderProjectLinks(project, document.getElementById('project-links'));
   document.getElementById('project-position').textContent = `${String(selectedProjectIndex + 1).padStart(2, '0')} / ${String(arcadeProjects.length).padStart(2, '0')}`;
   const paragraphs = project.paragraphs.map(text => {
     const paragraph = document.createElement('p');
@@ -1053,6 +1065,20 @@ function openProject(index, moveFocus = true) {
   document.querySelector('.project-detail-scroll').scrollTop = 0;
   if (moveFocus) document.getElementById('project-title').focus({ preventScroll: true });
   document.getElementById('view-announcement').textContent = `${project.title}. Project details.`;
+}
+
+function renderProjectLinks(project, container) {
+  const links = project.links?.length ? project.links : project.link ? [project.link] : [];
+  container.replaceChildren(...links.map(link => {
+    const anchor = document.createElement('a');
+    anchor.className = 'project-play';
+    anchor.href = link.url;
+    anchor.textContent = link.label;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.setAttribute('aria-label', `${link.label} (opens in a new tab)`);
+    return anchor;
+  }));
 }
 
 function choose(index, moveFocus = false) {
